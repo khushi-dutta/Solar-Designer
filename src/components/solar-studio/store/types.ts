@@ -252,6 +252,12 @@ export interface ModuleSpec {
    * monofacial modules — no rear-side gain is then modelled.
    */
   bifacialityFactor?: number;
+  /**
+   * Maximum series (string) fuse rating (A) from the module datasheet. The DC
+   * string fuse must never exceed this or it cannot protect the module against
+   * reverse/fault current. Optional — no cap is applied when absent.
+   */
+  maxSeriesFuse?: number;
   weightKg: number;
   category?: 'residential' | 'commercial' | 'utility';
   /** Project types this module is suited to. Takes precedence over `category`. */
@@ -289,6 +295,16 @@ export interface InverterSpec {
   model: string;
   capacityKw: number;
   maxInputVoltage: number;
+  /**
+   * MPPT operating window (V) from the datasheet. Drives the min/max string
+   * length: hot-weather string Vmpp must stay ≥ minMpptVoltage for the
+   * inverter to track, and STC Vmpp should stay ≤ maxMpptVoltage. Optional —
+   * sizing falls back to count-based minString/maxString when absent.
+   */
+  minMpptVoltage?: number;
+  maxMpptVoltage?: number;
+  /** Max usable DC input current per MPPT (A) from the datasheet. */
+  maxCurrentPerMppt?: number;
   mpptCount: number;
   minString: number;
   maxString: number;

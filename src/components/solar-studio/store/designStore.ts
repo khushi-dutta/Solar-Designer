@@ -43,91 +43,106 @@ export let MODULE_DATABASE: ModuleSpec[] = [
 
   // Tata Power Solar — TP540HG10W Series (72 mono half-cut / 144 cells, 1134×2278×35)
   // Datasheet thermal: γ Pmax −0.34%/°C, β Voc −0.27%/°C, NMOT 44 °C.
-  { id: 'tata-tp540hg10w-540', brand: 'Tata Power Solar', model: 'TP540HG10W SERIES (540-545)W', wattage: 540, lengthMm: 2278, widthMm: 1134, voc: 49.7, isc: 13.85, vmpp: 41.7, impp: 12.95, efficiency: 0.2091, tempCoeffVoc: -0.0027, tempCoeffPmax: -0.0034, noct: 44, weightKg: 28.5, categories: ['residential', 'commercial', 'utility'], cellType: 'Mono PERC Half-cut', datasheetUrl: 'https://www.tatapowersolar.com/manufacturing-edge/solar-modules-and-cells/' },
-  { id: 'tata-tp540hg10w-525', brand: 'Tata Power Solar', model: 'TP540HG10W SERIES (525-545)W', wattage: 525, lengthMm: 2278, widthMm: 1134, voc: 49.4, isc: 13.70, vmpp: 41.2, impp: 12.75, efficiency: 0.2033, tempCoeffVoc: -0.0027, tempCoeffPmax: -0.0034, noct: 44, weightKg: 28.5, categories: ['residential', 'commercial', 'utility'], cellType: 'Mono PERC Half-cut', datasheetUrl: 'https://www.tatapowersolar.com/manufacturing-edge/solar-modules-and-cells/' },
-  { id: 'tata-tp540hg10w-520', brand: 'Tata Power Solar', model: 'TP540HG10W SERIES (520-545)W', wattage: 520, lengthMm: 2278, widthMm: 1134, voc: 49.3, isc: 13.65, vmpp: 41.0, impp: 12.68, efficiency: 0.2014, tempCoeffVoc: -0.0027, tempCoeffPmax: -0.0034, noct: 44, weightKg: 28.5, categories: ['residential', 'commercial', 'utility'], cellType: 'Mono PERC Half-cut', datasheetUrl: 'https://www.tatapowersolar.com/manufacturing-edge/solar-modules-and-cells/' },
-  { id: 'tata-tc540hg10r-530', brand: 'Tata Power Solar Systems Ltd.', model: 'TC 540 HG10R SERIES (530-540)W', wattage: 530, lengthMm: 2278, widthMm: 1134, voc: 49.5, isc: 13.75, vmpp: 41.4, impp: 12.80, efficiency: 0.2052, tempCoeffVoc: -0.0027, tempCoeffPmax: -0.0034, noct: 44, weightKg: 28.5, categories: ['residential', 'commercial', 'utility'], cellType: 'Mono PERC Half-cut', datasheetUrl: 'https://www.tatapowersolar.com/manufacturing-edge/solar-modules-and-cells/' },
+  { id: 'tata-tp540hg10w-540', brand: 'Tata Power Solar', model: 'TP540HG10W SERIES (540-545)W', wattage: 540, lengthMm: 2278, widthMm: 1134, voc: 49.7, isc: 13.85, vmpp: 41.7, impp: 12.95, efficiency: 0.2091, tempCoeffVoc: -0.0027, tempCoeffPmax: -0.0034, noct: 44, maxSeriesFuse: 25, weightKg: 28.5, categories: ['residential', 'commercial', 'utility'], cellType: 'Mono PERC Half-cut', datasheetUrl: 'https://www.tatapowersolar.com/manufacturing-edge/solar-modules-and-cells/' },
+  { id: 'tata-tp540hg10w-525', brand: 'Tata Power Solar', model: 'TP540HG10W SERIES (525-545)W', wattage: 525, lengthMm: 2278, widthMm: 1134, voc: 49.4, isc: 13.70, vmpp: 41.2, impp: 12.75, efficiency: 0.2033, tempCoeffVoc: -0.0027, tempCoeffPmax: -0.0034, noct: 44, maxSeriesFuse: 25, weightKg: 28.5, categories: ['residential', 'commercial', 'utility'], cellType: 'Mono PERC Half-cut', datasheetUrl: 'https://www.tatapowersolar.com/manufacturing-edge/solar-modules-and-cells/' },
+  { id: 'tata-tp540hg10w-520', brand: 'Tata Power Solar', model: 'TP540HG10W SERIES (520-545)W', wattage: 520, lengthMm: 2278, widthMm: 1134, voc: 49.3, isc: 13.65, vmpp: 41.0, impp: 12.68, efficiency: 0.2014, tempCoeffVoc: -0.0027, tempCoeffPmax: -0.0034, noct: 44, maxSeriesFuse: 25, weightKg: 28.5, categories: ['residential', 'commercial', 'utility'], cellType: 'Mono PERC Half-cut', datasheetUrl: 'https://www.tatapowersolar.com/manufacturing-edge/solar-modules-and-cells/' },
+  { id: 'tata-tc540hg10r-530', brand: 'Tata Power Solar Systems Ltd.', model: 'TC 540 HG10R SERIES (530-540)W', wattage: 530, lengthMm: 2278, widthMm: 1134, voc: 49.5, isc: 13.75, vmpp: 41.4, impp: 12.80, efficiency: 0.2052, tempCoeffVoc: -0.0027, tempCoeffPmax: -0.0034, noct: 44, maxSeriesFuse: 25, weightKg: 28.5, categories: ['residential', 'commercial', 'utility'], cellType: 'Mono PERC Half-cut', datasheetUrl: 'https://www.tatapowersolar.com/manufacturing-edge/solar-modules-and-cells/' },
   // TP600LG10TB — TOPCon bifacial. Datasheet thermal: γ Pmax −0.30%/°C, β Voc −0.25%/°C, NMOT 45 °C.
-  { id: 'tata-tp600lg10tb-600', brand: 'Tata Power Solar', model: 'TP600LG10TB (575-600)W', wattage: 600, lengthMm: 2384, widthMm: 1134, voc: 53.6, isc: 14.30, vmpp: 44.6, impp: 13.45, efficiency: 0.2154, tempCoeffVoc: -0.0025, tempCoeffPmax: -0.0030, noct: 45, weightKg: 32.0, categories: ['commercial', 'utility'], cellType: 'TOPCon Bifacial', datasheetUrl: 'https://www.tatapowersolar.com/manufacturing-edge/solar-modules-and-cells/' },
+  { id: 'tata-tp600lg10tb-600', brand: 'Tata Power Solar', model: 'TP600LG10TB (575-600)W', wattage: 600, lengthMm: 2384, widthMm: 1134, voc: 53.6, isc: 14.30, vmpp: 44.6, impp: 13.45, efficiency: 0.2154, tempCoeffVoc: -0.0025, tempCoeffPmax: -0.0030, noct: 45, maxSeriesFuse: 25, weightKg: 32.0, categories: ['commercial', 'utility'], cellType: 'TOPCon Bifacial', datasheetUrl: 'https://www.tatapowersolar.com/manufacturing-edge/solar-modules-and-cells/' },
 
   // Waaree Energies — most-sold Indian brand (mono PERC + bifacial)
-  { id: 'waaree-wsmd-540', brand: 'Waaree Energies', model: 'WSMD-540 (540W Bifacial)', wattage: 540, lengthMm: 2279, widthMm: 1134, voc: 49.7, isc: 13.86, vmpp: 41.6, impp: 12.98, efficiency: 0.2090, tempCoeffVoc: -0.0026, tempCoeffPmax: -0.0035, noct: 45, weightKg: 32.0, categories: ['residential', 'commercial', 'utility'], cellType: 'Mono PERC Bifacial', datasheetUrl: 'https://shop.waaree.com/waaree-540wp-144-cells-24-volts-mono-perc-solar-modules/' },
-  { id: 'waaree-wsm-545', brand: 'Waaree Energies', model: 'WSM-545 (545W Mono PERC)', wattage: 545, lengthMm: 2279, widthMm: 1134, voc: 49.9, isc: 13.92, vmpp: 41.8, impp: 13.04, efficiency: 0.2110, tempCoeffVoc: -0.0026, tempCoeffPmax: -0.0035, noct: 45, weightKg: 28.5, categories: ['residential', 'commercial', 'utility'], cellType: 'Mono PERC Half-cut', datasheetUrl: 'https://shop.waaree.com/waaree-540wp-144-cells-24-volts-mono-perc-solar-modules/' },
-  { id: 'waaree-575-topcon', brand: 'Waaree Energies', model: 'WSMTD-575 (575W TOPCon)', wattage: 575, lengthMm: 2278, widthMm: 1134, voc: 51.1, isc: 14.30, vmpp: 42.6, impp: 13.50, efficiency: 0.2226, tempCoeffVoc: -0.0025, tempCoeffPmax: -0.0029, noct: 45, weightKg: 32.0, categories: ['commercial', 'utility'], cellType: 'TOPCon Bifacial', datasheetUrl: 'https://www.waaree.com/' },
+  { id: 'waaree-wsmd-540', brand: 'Waaree Energies', model: 'WSMD-540 (540W Bifacial)', wattage: 540, lengthMm: 2279, widthMm: 1134, voc: 49.7, isc: 13.86, vmpp: 41.6, impp: 12.98, efficiency: 0.2090, tempCoeffVoc: -0.0026, tempCoeffPmax: -0.0035, noct: 45, maxSeriesFuse: 25, weightKg: 32.0, categories: ['residential', 'commercial', 'utility'], cellType: 'Mono PERC Bifacial', datasheetUrl: 'https://shop.waaree.com/waaree-540wp-144-cells-24-volts-mono-perc-solar-modules/' },
+  { id: 'waaree-wsm-545', brand: 'Waaree Energies', model: 'WSM-545 (545W Mono PERC)', wattage: 545, lengthMm: 2279, widthMm: 1134, voc: 49.9, isc: 13.92, vmpp: 41.8, impp: 13.04, efficiency: 0.2110, tempCoeffVoc: -0.0026, tempCoeffPmax: -0.0035, noct: 45, maxSeriesFuse: 25, weightKg: 28.5, categories: ['residential', 'commercial', 'utility'], cellType: 'Mono PERC Half-cut', datasheetUrl: 'https://shop.waaree.com/waaree-540wp-144-cells-24-volts-mono-perc-solar-modules/' },
+  { id: 'waaree-575-topcon', brand: 'Waaree Energies', model: 'WSMTD-575 (575W TOPCon)', wattage: 575, lengthMm: 2278, widthMm: 1134, voc: 51.1, isc: 14.30, vmpp: 42.6, impp: 13.50, efficiency: 0.2226, tempCoeffVoc: -0.0025, tempCoeffPmax: -0.0029, noct: 45, maxSeriesFuse: 25, weightKg: 32.0, categories: ['commercial', 'utility'], cellType: 'TOPCon Bifacial', datasheetUrl: 'https://www.waaree.com/' },
 
   // Vikram Solar — Somera / Paradea series
-  { id: 'vikram-somera-545', brand: 'Vikram Solar', model: 'Somera (545W Mono PERC)', wattage: 545, lengthMm: 2277, widthMm: 1133, voc: 49.8, isc: 13.90, vmpp: 41.7, impp: 13.07, efficiency: 0.2113, tempCoeffVoc: -0.0026, tempCoeffPmax: -0.0036, noct: 42, weightKg: 28.5, categories: ['residential', 'commercial', 'utility'], cellType: 'Mono PERC Half-cut', datasheetUrl: 'https://www.scribd.com/document/800734771/DATA-SHEET-545WP-2277x1133x35mm' },
-  { id: 'vikram-paradea-565', brand: 'Vikram Solar', model: 'Paradea (565W TOPCon Bifacial)', wattage: 565, lengthMm: 2278, widthMm: 1134, voc: 50.8, isc: 14.18, vmpp: 42.3, impp: 13.36, efficiency: 0.2187, tempCoeffVoc: -0.0025, tempCoeffPmax: -0.0030, noct: 42, weightKg: 32.0, categories: ['commercial', 'utility'], cellType: 'TOPCon Bifacial', datasheetUrl: 'https://www.vikramsolar.com/products/paradea-525-550w-144-cell/' },
+  { id: 'vikram-somera-545', brand: 'Vikram Solar', model: 'Somera (545W Mono PERC)', wattage: 545, lengthMm: 2277, widthMm: 1133, voc: 49.8, isc: 13.90, vmpp: 41.7, impp: 13.07, efficiency: 0.2113, tempCoeffVoc: -0.0026, tempCoeffPmax: -0.0036, noct: 42, maxSeriesFuse: 25, weightKg: 28.5, categories: ['residential', 'commercial', 'utility'], cellType: 'Mono PERC Half-cut', datasheetUrl: 'https://www.scribd.com/document/800734771/DATA-SHEET-545WP-2277x1133x35mm' },
+  { id: 'vikram-paradea-565', brand: 'Vikram Solar', model: 'Paradea (565W TOPCon Bifacial)', wattage: 565, lengthMm: 2278, widthMm: 1134, voc: 50.8, isc: 14.18, vmpp: 42.3, impp: 13.36, efficiency: 0.2187, tempCoeffVoc: -0.0025, tempCoeffPmax: -0.0030, noct: 42, maxSeriesFuse: 25, weightKg: 32.0, categories: ['commercial', 'utility'], cellType: 'TOPCon Bifacial', datasheetUrl: 'https://www.vikramsolar.com/products/paradea-525-550w-144-cell/' },
 
   // Jinko Solar — Tiger Neo N-type 72HL4-BDV (bifacial dual-glass, 2278×1134×30)
-  { id: 'jinko-jkm565n-570', brand: 'Jinko Solar', model: 'JKM565N-72HL4-BDV (570-585)W', wattage: 570, lengthMm: 2278, widthMm: 1134, voc: 51.07, isc: 14.25, vmpp: 42.29, impp: 13.48, efficiency: 0.2207, tempCoeffVoc: -0.0025, tempCoeffPmax: -0.0029, noct: 45, weightKg: 32.0, categories: ['commercial', 'utility'], cellType: 'TOPCon N-type Bifacial', datasheetUrl: 'https://www.solartraders.com/en/products/modules/jinko-solar-jkm565n-72hl4-bdv' },
+  { id: 'jinko-jkm565n-570', brand: 'Jinko Solar', model: 'JKM565N-72HL4-BDV (570-585)W', wattage: 570, lengthMm: 2278, widthMm: 1134, voc: 51.07, isc: 14.25, vmpp: 42.29, impp: 13.48, efficiency: 0.2207, tempCoeffVoc: -0.0025, tempCoeffPmax: -0.0029, noct: 45, maxSeriesFuse: 25, weightKg: 32.0, categories: ['commercial', 'utility'], cellType: 'TOPCon N-type Bifacial', datasheetUrl: 'https://www.solartraders.com/en/products/modules/jinko-solar-jkm565n-72hl4-bdv' },
 
   // Adani Solar — ELAN SHINE TOPCon ASB-M10-144 (bifacial, 2278×1134×30)
-  { id: 'adani-asb-m10-144-570', brand: 'Adani Solar', model: 'ELAN SHINE TOPCON ASB-M10-144-550 (570-575)W', wattage: 570, lengthMm: 2278, widthMm: 1134, voc: 50.9, isc: 14.20, vmpp: 42.4, impp: 13.45, efficiency: 0.2208, tempCoeffVoc: -0.0025, tempCoeffPmax: -0.0030, noct: 45, weightKg: 32.0, categories: ['commercial', 'utility'], cellType: 'TOPCon Bifacial', datasheetUrl: 'https://www.adanisolar.com/' },
-  { id: 'adani-shine-545-perc', brand: 'Adani Solar', model: 'ETERNAL SHINE ASM-M10-144 (520-545)W', wattage: 545, lengthMm: 2278, widthMm: 1134, voc: 49.8, isc: 13.92, vmpp: 41.8, impp: 13.04, efficiency: 0.2119, tempCoeffVoc: -0.0026, tempCoeffPmax: -0.0035, noct: 43, weightKg: 28.5, categories: ['residential', 'commercial', 'utility'], cellType: 'Mono PERC Half-cut', datasheetUrl: 'https://www.scribd.com/document/817535506/Datasheet-Adani-Solar-India-520w-530w-535w-540w-545w-Mbb-p-Type-Mono-Perc-Half-Cut-Backsheet-182mm-Eternal-Shine' },
+  { id: 'adani-asb-m10-144-570', brand: 'Adani Solar', model: 'ELAN SHINE TOPCON ASB-M10-144-550 (570-575)W', wattage: 570, lengthMm: 2278, widthMm: 1134, voc: 50.9, isc: 14.20, vmpp: 42.4, impp: 13.45, efficiency: 0.2208, tempCoeffVoc: -0.0025, tempCoeffPmax: -0.0030, noct: 45, maxSeriesFuse: 25, weightKg: 32.0, categories: ['commercial', 'utility'], cellType: 'TOPCon Bifacial', datasheetUrl: 'https://www.adanisolar.com/' },
+  { id: 'adani-shine-545-perc', brand: 'Adani Solar', model: 'ETERNAL SHINE ASM-M10-144 (520-545)W', wattage: 545, lengthMm: 2278, widthMm: 1134, voc: 49.8, isc: 13.92, vmpp: 41.8, impp: 13.04, efficiency: 0.2119, tempCoeffVoc: -0.0026, tempCoeffPmax: -0.0035, noct: 43, maxSeriesFuse: 25, weightKg: 28.5, categories: ['residential', 'commercial', 'utility'], cellType: 'Mono PERC Half-cut', datasheetUrl: 'https://www.scribd.com/document/817535506/Datasheet-Adani-Solar-India-520w-530w-535w-540w-545w-Mbb-p-Type-Mono-Perc-Half-Cut-Backsheet-182mm-Eternal-Shine' },
 
   // RenewSys India — DESERV EXTREME 144X (TOPCon bifacial dual-glass, 2278×1134×30)
-  { id: 'renewsys-deserv-extreme-585', brand: 'RenewSys India Pvt. Ltd', model: 'DESERV EXTREME 144X (585-600)W', wattage: 585, lengthMm: 2278, widthMm: 1134, voc: 51.3, isc: 14.40, vmpp: 42.7, impp: 13.70, efficiency: 0.2270, tempCoeffVoc: -0.0025, tempCoeffPmax: -0.0030, noct: 45, weightKg: 32.5, categories: ['commercial', 'utility'], cellType: 'TOPCon Bifacial', datasheetUrl: 'https://www.renewsysworld.com/deserv-extreme' },
+  { id: 'renewsys-deserv-extreme-585', brand: 'RenewSys India Pvt. Ltd', model: 'DESERV EXTREME 144X (585-600)W', wattage: 585, lengthMm: 2278, widthMm: 1134, voc: 51.3, isc: 14.40, vmpp: 42.7, impp: 13.70, efficiency: 0.2270, tempCoeffVoc: -0.0025, tempCoeffPmax: -0.0030, noct: 45, maxSeriesFuse: 25, weightKg: 32.5, categories: ['commercial', 'utility'], cellType: 'TOPCon Bifacial', datasheetUrl: 'https://www.renewsysworld.com/deserv-extreme' },
 
   // Bluesun Solar — BSM550M10-72HBD (bifacial dual-glass mono, 2279×1134×35)
-  { id: 'bluesun-bsm550m10-540', brand: 'BLUESUN SOLAR CO.,LTD', model: 'BSM550M10-72HBD (540-550)W', wattage: 540, lengthMm: 2279, widthMm: 1134, voc: 49.6, isc: 13.95, vmpp: 41.7, impp: 12.95, efficiency: 0.2090, tempCoeffVoc: -0.0026, tempCoeffPmax: -0.0035, noct: 45, weightKg: 32.0, categories: ['residential', 'commercial', 'utility'], cellType: 'Mono PERC Bifacial', datasheetUrl: 'https://ussolarsupplier.com/products/bluesun-solarhome-bsm550m10-72hbd' },
+  { id: 'bluesun-bsm550m10-540', brand: 'BLUESUN SOLAR CO.,LTD', model: 'BSM550M10-72HBD (540-550)W', wattage: 540, lengthMm: 2279, widthMm: 1134, voc: 49.6, isc: 13.95, vmpp: 41.7, impp: 12.95, efficiency: 0.2090, tempCoeffVoc: -0.0026, tempCoeffPmax: -0.0035, noct: 45, maxSeriesFuse: 25, weightKg: 32.0, categories: ['residential', 'commercial', 'utility'], cellType: 'Mono PERC Bifacial', datasheetUrl: 'https://ussolarsupplier.com/products/bluesun-solarhome-bsm550m10-72hbd' },
 
   // Topsun — TS-M425 (mono half-cut, 2094×1038×35) — rooftop residential
-  { id: 'topsun-ts-m425-425', brand: 'Topsun Co., Ltd.', model: 'TS-M425', wattage: 425, lengthMm: 2094, widthMm: 1038, voc: 46.5, isc: 11.60, vmpp: 38.8, impp: 10.96, efficiency: 0.1956, tempCoeffVoc: -0.0027, tempCoeffPmax: -0.0037, noct: 45, weightKg: 24.0, categories: ['residential', 'commercial'], cellType: 'Mono PERC Half-cut' },
+  { id: 'topsun-ts-m425-425', brand: 'Topsun Co., Ltd.', model: 'TS-M425', wattage: 425, lengthMm: 2094, widthMm: 1038, voc: 46.5, isc: 11.60, vmpp: 38.8, impp: 10.96, efficiency: 0.1956, tempCoeffVoc: -0.0027, tempCoeffPmax: -0.0037, noct: 45, maxSeriesFuse: 20, weightKg: 24.0, categories: ['residential', 'commercial'], cellType: 'Mono PERC Half-cut' },
 
   // Ningbo Huashun — SH-250S5 (poly 60-cell, 1640×992×40) — small residential
-  { id: 'huashun-sh-250s5-250', brand: 'Ningbo Huashun Solar Energy Technology Co., Ltd.', model: 'SH-250S5', wattage: 250, lengthMm: 1640, widthMm: 992, voc: 37.5, isc: 8.80, vmpp: 30.5, impp: 8.20, efficiency: 0.1537, tempCoeffVoc: -0.0032, tempCoeffPmax: -0.0041, noct: 45, weightKg: 19.0, categories: ['residential'], cellType: 'Polycrystalline' },
+  { id: 'huashun-sh-250s5-250', brand: 'Ningbo Huashun Solar Energy Technology Co., Ltd.', model: 'SH-250S5', wattage: 250, lengthMm: 1640, widthMm: 992, voc: 37.5, isc: 8.80, vmpp: 30.5, impp: 8.20, efficiency: 0.1537, tempCoeffVoc: -0.0032, tempCoeffPmax: -0.0041, noct: 45, maxSeriesFuse: 15, weightKg: 19.0, categories: ['residential'], cellType: 'Polycrystalline' },
 
   // Atsun Solar — ATM-20 (small off-grid module, 530×350×25)
-  { id: 'atsun-atm-20-18', brand: 'Atsun Solar Electric Technology Co., Ltd.', model: 'ATM-20 (18W)', wattage: 18, lengthMm: 530, widthMm: 350, voc: 22.3, isc: 1.05, vmpp: 18.2, impp: 0.99, efficiency: 0.1500, tempCoeffVoc: -0.0033, tempCoeffPmax: -0.0043, noct: 45, weightKg: 2.0, categories: ['residential'], cellType: 'Polycrystalline' },
+  // Efficiency = 18 W ÷ (0.530 × 0.350 m² × 1000 W/m²) = 9.7% (was wrongly 15%).
+  { id: 'atsun-atm-20-18', brand: 'Atsun Solar Electric Technology Co., Ltd.', model: 'ATM-20 (18W)', wattage: 18, lengthMm: 530, widthMm: 350, voc: 22.3, isc: 1.05, vmpp: 18.2, impp: 0.99, efficiency: 0.097, tempCoeffVoc: -0.0033, tempCoeffPmax: -0.0043, noct: 45, weightKg: 2.0, categories: ['residential'], cellType: 'Polycrystalline' },
 ];
 
 export let INVERTER_DATABASE: InverterSpec[] = [
-  // Residential
-  { id: 'resi1', brand: 'Generic', model: '1kW String', capacityKw: 1, maxInputVoltage: 500, mpptCount: 1, minString: 3, maxString: 6, efficiency: 0.97, phase: 'Single', category: 'residential' },
-  { id: 'resi2', brand: 'Generic', model: '2kW String', capacityKw: 2, maxInputVoltage: 500, mpptCount: 1, minString: 4, maxString: 8, efficiency: 0.97, phase: 'Single', category: 'residential' },
-  { id: 'resi3', brand: 'Generic', model: '3kW String', capacityKw: 3, maxInputVoltage: 600, mpptCount: 2, minString: 5, maxString: 12, efficiency: 0.975, phase: 'Single', category: 'residential' },
-  { id: 'resi5', brand: 'Generic', model: '5kW String', capacityKw: 5, maxInputVoltage: 600, mpptCount: 2, minString: 6, maxString: 14, efficiency: 0.975, phase: 'Single', category: 'residential' },
-  { id: 'resi6', brand: 'Generic', model: '6kW String', capacityKw: 6, maxInputVoltage: 600, mpptCount: 2, minString: 6, maxString: 16, efficiency: 0.975, phase: 'Single', category: 'residential' },
-  { id: 'resi8', brand: 'Generic', model: '8kW String', capacityKw: 8, maxInputVoltage: 1000, mpptCount: 2, minString: 7, maxString: 20, efficiency: 0.98, phase: 'Three', category: 'residential' },
-  { id: 'resi10', brand: 'Generic', model: '10kW String', capacityKw: 10, maxInputVoltage: 1000, mpptCount: 2, minString: 8, maxString: 22, efficiency: 0.98, phase: 'Three', category: 'residential' },
+  // Residential — MPPT windows are class-typical values for each voltage class
+  // (generic units); real manufacturer entries below carry datasheet values.
+  { id: 'resi1', brand: 'Generic', model: '1kW String', capacityKw: 1, maxInputVoltage: 500, minMpptVoltage: 80, maxMpptVoltage: 450, maxCurrentPerMppt: 12.5, mpptCount: 1, minString: 3, maxString: 6, efficiency: 0.97, phase: 'Single', category: 'residential' },
+  { id: 'resi2', brand: 'Generic', model: '2kW String', capacityKw: 2, maxInputVoltage: 500, minMpptVoltage: 80, maxMpptVoltage: 450, maxCurrentPerMppt: 12.5, mpptCount: 1, minString: 4, maxString: 8, efficiency: 0.97, phase: 'Single', category: 'residential' },
+  { id: 'resi3', brand: 'Generic', model: '3kW String', capacityKw: 3, maxInputVoltage: 600, minMpptVoltage: 90, maxMpptVoltage: 520, maxCurrentPerMppt: 14, mpptCount: 2, minString: 5, maxString: 12, efficiency: 0.975, phase: 'Single', category: 'residential' },
+  { id: 'resi5', brand: 'Generic', model: '5kW String', capacityKw: 5, maxInputVoltage: 600, minMpptVoltage: 90, maxMpptVoltage: 520, maxCurrentPerMppt: 14, mpptCount: 2, minString: 6, maxString: 14, efficiency: 0.975, phase: 'Single', category: 'residential' },
+  { id: 'resi6', brand: 'Generic', model: '6kW String', capacityKw: 6, maxInputVoltage: 600, minMpptVoltage: 90, maxMpptVoltage: 520, maxCurrentPerMppt: 14, mpptCount: 2, minString: 6, maxString: 16, efficiency: 0.975, phase: 'Single', category: 'residential' },
+  { id: 'resi8', brand: 'Generic', model: '8kW String', capacityKw: 8, maxInputVoltage: 1000, minMpptVoltage: 160, maxMpptVoltage: 850, maxCurrentPerMppt: 26, mpptCount: 2, minString: 7, maxString: 20, efficiency: 0.98, phase: 'Three', category: 'residential' },
+  { id: 'resi10', brand: 'Generic', model: '10kW String', capacityKw: 10, maxInputVoltage: 1000, minMpptVoltage: 160, maxMpptVoltage: 850, maxCurrentPerMppt: 26, mpptCount: 2, minString: 8, maxString: 22, efficiency: 0.98, phase: 'Three', category: 'residential' },
 
   // Commercial
-  { id: 'com20', brand: 'Generic', model: '20kW String', capacityKw: 20, maxInputVoltage: 1000, mpptCount: 3, minString: 8, maxString: 22, efficiency: 0.982, phase: 'Three', category: 'commercial' },
-  { id: 'com30', brand: 'Generic', model: '30kW String', capacityKw: 30, maxInputVoltage: 1000, mpptCount: 4, minString: 8, maxString: 22, efficiency: 0.984, phase: 'Three', category: 'commercial' },
-  { id: 'com50', brand: 'Generic', model: '50kW String', capacityKw: 50, maxInputVoltage: 1100, mpptCount: 5, minString: 10, maxString: 24, efficiency: 0.985, phase: 'Three', category: 'commercial' },
-  { id: 'com80', brand: 'Generic', model: '80kW String', capacityKw: 80, maxInputVoltage: 1100, mpptCount: 6, minString: 10, maxString: 24, efficiency: 0.985, phase: 'Three', category: 'commercial' },
-  { id: 'com100', brand: 'Generic', model: '100kW String', capacityKw: 100, maxInputVoltage: 1100, mpptCount: 9, minString: 12, maxString: 24, efficiency: 0.986, phase: 'Three', category: 'commercial' },
-  { id: 'com110', brand: 'Generic', model: '110kW String', capacityKw: 110, maxInputVoltage: 1100, mpptCount: 9, minString: 12, maxString: 24, efficiency: 0.987, phase: 'Three', category: 'commercial' },
-  { id: 'com125', brand: 'Generic', model: '125kW String', capacityKw: 125, maxInputVoltage: 1500, mpptCount: 10, minString: 15, maxString: 30, efficiency: 0.99, phase: 'Three', category: 'commercial' },
+  { id: 'com20', brand: 'Generic', model: '20kW String', capacityKw: 20, maxInputVoltage: 1000, minMpptVoltage: 200, maxMpptVoltage: 850, maxCurrentPerMppt: 26, mpptCount: 3, minString: 8, maxString: 22, efficiency: 0.982, phase: 'Three', category: 'commercial' },
+  { id: 'com30', brand: 'Generic', model: '30kW String', capacityKw: 30, maxInputVoltage: 1000, minMpptVoltage: 200, maxMpptVoltage: 850, maxCurrentPerMppt: 26, mpptCount: 4, minString: 8, maxString: 22, efficiency: 0.984, phase: 'Three', category: 'commercial' },
+  { id: 'com50', brand: 'Generic', model: '50kW String', capacityKw: 50, maxInputVoltage: 1100, minMpptVoltage: 200, maxMpptVoltage: 1000, maxCurrentPerMppt: 26, mpptCount: 5, minString: 10, maxString: 24, efficiency: 0.985, phase: 'Three', category: 'commercial' },
+  { id: 'com80', brand: 'Generic', model: '80kW String', capacityKw: 80, maxInputVoltage: 1100, minMpptVoltage: 200, maxMpptVoltage: 1000, maxCurrentPerMppt: 26, mpptCount: 6, minString: 10, maxString: 24, efficiency: 0.985, phase: 'Three', category: 'commercial' },
+  { id: 'com100', brand: 'Generic', model: '100kW String', capacityKw: 100, maxInputVoltage: 1100, minMpptVoltage: 200, maxMpptVoltage: 1000, maxCurrentPerMppt: 26, mpptCount: 9, minString: 12, maxString: 24, efficiency: 0.986, phase: 'Three', category: 'commercial' },
+  { id: 'com110', brand: 'Generic', model: '110kW String', capacityKw: 110, maxInputVoltage: 1100, minMpptVoltage: 200, maxMpptVoltage: 1000, maxCurrentPerMppt: 26, mpptCount: 9, minString: 12, maxString: 24, efficiency: 0.987, phase: 'Three', category: 'commercial' },
+  { id: 'com125', brand: 'Generic', model: '125kW String', capacityKw: 125, maxInputVoltage: 1500, minMpptVoltage: 500, maxMpptVoltage: 1350, maxCurrentPerMppt: 30, mpptCount: 10, minString: 15, maxString: 30, efficiency: 0.99, phase: 'Three', category: 'commercial' },
 
   // Utility
-  { id: 'uti250', brand: 'Generic', model: '250kW Central', capacityKw: 250, maxInputVoltage: 1500, mpptCount: 12, minString: 15, maxString: 30, efficiency: 0.99, phase: 'Three', category: 'utility' },
-  { id: 'uti500', brand: 'Generic', model: '500kW Central', capacityKw: 500, maxInputVoltage: 1500, mpptCount: 1, minString: 15, maxString: 30, efficiency: 0.99, phase: 'Three', category: 'utility' },
-  { id: 'uti1000', brand: 'Generic', model: '1MW Central', capacityKw: 1000, maxInputVoltage: 1500, mpptCount: 1, minString: 15, maxString: 30, efficiency: 0.99, phase: 'Three', category: 'utility' },
-  { id: 'uti2500', brand: 'Generic', model: '2.5MW Central', capacityKw: 2500, maxInputVoltage: 1500, mpptCount: 1, minString: 15, maxString: 30, efficiency: 0.99, phase: 'Three', category: 'utility' },
-  { id: 'uti3125', brand: 'Generic', model: '3.125MW Central', capacityKw: 3125, maxInputVoltage: 1500, mpptCount: 1, minString: 15, maxString: 30, efficiency: 0.99, phase: 'Three', category: 'utility' },
+  { id: 'uti250', brand: 'Generic', model: '250kW Central', capacityKw: 250, maxInputVoltage: 1500, minMpptVoltage: 500, maxMpptVoltage: 1500, maxCurrentPerMppt: 30, mpptCount: 12, minString: 15, maxString: 30, efficiency: 0.99, phase: 'Three', category: 'utility' },
+  { id: 'uti500', brand: 'Generic', model: '500kW Central', capacityKw: 500, maxInputVoltage: 1500, minMpptVoltage: 875, maxMpptVoltage: 1300, mpptCount: 1, minString: 15, maxString: 30, efficiency: 0.99, phase: 'Three', category: 'utility' },
+  { id: 'uti1000', brand: 'Generic', model: '1MW Central', capacityKw: 1000, maxInputVoltage: 1500, minMpptVoltage: 875, maxMpptVoltage: 1300, mpptCount: 1, minString: 15, maxString: 30, efficiency: 0.99, phase: 'Three', category: 'utility' },
+  { id: 'uti2500', brand: 'Generic', model: '2.5MW Central', capacityKw: 2500, maxInputVoltage: 1500, minMpptVoltage: 875, maxMpptVoltage: 1300, mpptCount: 1, minString: 15, maxString: 30, efficiency: 0.99, phase: 'Three', category: 'utility' },
+  { id: 'uti3125', brand: 'Generic', model: '3.125MW Central', capacityKw: 3125, maxInputVoltage: 1500, minMpptVoltage: 875, maxMpptVoltage: 1300, mpptCount: 1, minString: 15, maxString: 30, efficiency: 0.99, phase: 'Three', category: 'utility' },
 
   // ─── Real Manufacturer Inverters (datasheet-sourced) ────────────────────────
   // Residential — single-phase string inverters widely used in Indian rooftop
-  { id: 'growatt-min3000tlx', brand: 'Growatt', model: 'MIN 3000TL-X', capacityKw: 3, maxInputVoltage: 1100, mpptCount: 2, minString: 5, maxString: 12, efficiency: 0.984, phase: 'Single', categories: ['residential'], datasheetUrl: 'https://growatt.tech/product/growatt-min-5000-tl-x-1-phase-inverter/' },
-  { id: 'growatt-min5000tlx', brand: 'Growatt', model: 'MIN 5000TL-X', capacityKw: 5, maxInputVoltage: 1100, mpptCount: 2, minString: 6, maxString: 14, efficiency: 0.984, phase: 'Single', categories: ['residential'], datasheetUrl: 'https://growatt.tech/product/growatt-min-5000-tl-x-1-phase-inverter/' },
-  { id: 'growatt-min6000tlx', brand: 'Growatt', model: 'MIN 6000TL-X', capacityKw: 6, maxInputVoltage: 1100, mpptCount: 2, minString: 6, maxString: 16, efficiency: 0.986, phase: 'Single', categories: ['residential'], datasheetUrl: 'https://growatt.tech/product/growatt-min-5000-tl-x-1-phase-inverter/' },
-  { id: 'solis-s6-gr1p5k', brand: 'Solis', model: 'S6-GR1P5K', capacityKw: 5, maxInputVoltage: 600, mpptCount: 2, minString: 6, maxString: 14, efficiency: 0.981, phase: 'Single', categories: ['residential'], datasheetUrl: 'https://www.solisinverters.com/in/solarinverter1/700-3600w_mini_s6_in.html' },
-  { id: 'goodwe-gw5000-ms', brand: 'GoodWe', model: 'GW5000-MS (MS G3)', capacityKw: 5, maxInputVoltage: 600, mpptCount: 2, minString: 6, maxString: 14, efficiency: 0.978, phase: 'Single', categories: ['residential'], datasheetUrl: 'https://en.goodwe.com/ms-series-single-phase-residential-solar-inverter' },
-  { id: 'sungrow-sg5.0rs', brand: 'Sungrow', model: 'SG5.0RS', capacityKw: 5, maxInputVoltage: 600, mpptCount: 2, minString: 6, maxString: 14, efficiency: 0.982, phase: 'Single', categories: ['residential'], datasheetUrl: 'https://www.sungrowpower.com/in/en/products/string-inverter' },
-  { id: 'sungrow-sg10rt', brand: 'Sungrow', model: 'SG10RT', capacityKw: 10, maxInputVoltage: 1100, mpptCount: 2, minString: 7, maxString: 20, efficiency: 0.984, phase: 'Three', categories: ['residential', 'commercial'], datasheetUrl: 'https://www.sungrowpower.com/in/en/products/string-inverter' },
+  // Growatt MIN TL-X datasheet: MIN 3000TL-X max DC 500 V (MPPT 80–500 V);
+  // MIN 5000/6000TL-X max DC 550 V (MPPT 80–550 V); 12.5 A per MPPT, 1 string
+  // per MPPT. (Was wrongly listed as 1100 V, which let the auto-stringer build
+  // ~24-module strings — double the inverter's real voltage limit.)
+  { id: 'growatt-min3000tlx', brand: 'Growatt', model: 'MIN 3000TL-X', capacityKw: 3, maxInputVoltage: 500, minMpptVoltage: 80, maxMpptVoltage: 500, maxCurrentPerMppt: 12.5, mpptCount: 2, minString: 5, maxString: 10, efficiency: 0.982, phase: 'Single', categories: ['residential'], datasheetUrl: 'https://growatt.tech/product/growatt-min-5000-tl-x-1-phase-inverter/' },
+  { id: 'growatt-min5000tlx', brand: 'Growatt', model: 'MIN 5000TL-X', capacityKw: 5, maxInputVoltage: 550, minMpptVoltage: 80, maxMpptVoltage: 550, maxCurrentPerMppt: 12.5, mpptCount: 2, minString: 6, maxString: 11, efficiency: 0.984, phase: 'Single', categories: ['residential'], datasheetUrl: 'https://growatt.tech/product/growatt-min-5000-tl-x-1-phase-inverter/' },
+  { id: 'growatt-min6000tlx', brand: 'Growatt', model: 'MIN 6000TL-X', capacityKw: 6, maxInputVoltage: 550, minMpptVoltage: 80, maxMpptVoltage: 550, maxCurrentPerMppt: 12.5, mpptCount: 2, minString: 6, maxString: 11, efficiency: 0.984, phase: 'Single', categories: ['residential'], datasheetUrl: 'https://growatt.tech/product/growatt-min-5000-tl-x-1-phase-inverter/' },
+  // Solis S6 datasheet: MPPT 90–520 V, 14 A per MPPT.
+  { id: 'solis-s6-gr1p5k', brand: 'Solis', model: 'S6-GR1P5K', capacityKw: 5, maxInputVoltage: 600, minMpptVoltage: 90, maxMpptVoltage: 520, maxCurrentPerMppt: 14, mpptCount: 2, minString: 6, maxString: 12, efficiency: 0.981, phase: 'Single', categories: ['residential'], datasheetUrl: 'https://www.solisinverters.com/in/solarinverter1/700-3600w_mini_s6_in.html' },
+  // GoodWe MS-series datasheet: 3 MPPTs (was wrongly 2), MPPT 80–550 V, 16 A per MPPT.
+  { id: 'goodwe-gw5000-ms', brand: 'GoodWe', model: 'GW5000-MS (MS G3)', capacityKw: 5, maxInputVoltage: 600, minMpptVoltage: 80, maxMpptVoltage: 550, maxCurrentPerMppt: 16, mpptCount: 3, minString: 6, maxString: 12, efficiency: 0.978, phase: 'Single', categories: ['residential'], datasheetUrl: 'https://en.goodwe.com/Ftp/EN/Downloads/Datasheet/GW_MS%2016A_Datasheet-EN.pdf' },
+  // Sungrow RS datasheet: MPPT 40–560 V, 16 A per MPPT.
+  { id: 'sungrow-sg5.0rs', brand: 'Sungrow', model: 'SG5.0RS', capacityKw: 5, maxInputVoltage: 600, minMpptVoltage: 40, maxMpptVoltage: 560, maxCurrentPerMppt: 16, mpptCount: 2, minString: 6, maxString: 12, efficiency: 0.982, phase: 'Single', categories: ['residential'], datasheetUrl: 'https://www.sungrowpower.com/in/en/products/string-inverter' },
+  // Sungrow RT datasheet: MPPT 160–1000 V; 25 A on MPPT A (12.5 A on B).
+  { id: 'sungrow-sg10rt', brand: 'Sungrow', model: 'SG10RT', capacityKw: 10, maxInputVoltage: 1100, minMpptVoltage: 160, maxMpptVoltage: 1000, maxCurrentPerMppt: 25, mpptCount: 2, minString: 7, maxString: 20, efficiency: 0.984, phase: 'Three', categories: ['residential', 'commercial'], datasheetUrl: 'https://www.sungrowpower.com/in/en/products/string-inverter' },
 
   // Commercial — three-phase string inverters (1100 VDC, multi-MPPT)
-  { id: 'sungrow-sg33cx', brand: 'Sungrow', model: 'SG33CX', capacityKw: 33, maxInputVoltage: 1100, mpptCount: 3, minString: 8, maxString: 22, efficiency: 0.985, phase: 'Three', categories: ['commercial'], datasheetUrl: 'https://www.sungrowpower.com/in/en/products/string-inverter/b-sg110cx' },
-  { id: 'sungrow-sg50cx', brand: 'Sungrow', model: 'SG50CX', capacityKw: 50, maxInputVoltage: 1100, mpptCount: 5, minString: 10, maxString: 24, efficiency: 0.986, phase: 'Three', categories: ['commercial'], datasheetUrl: 'https://www.sungrowpower.com/in/en/products/string-inverter/b-sg110cx' },
-  { id: 'sungrow-sg110cx', brand: 'Sungrow', model: 'SG110CX', capacityKw: 110, maxInputVoltage: 1100, mpptCount: 9, minString: 12, maxString: 24, efficiency: 0.987, phase: 'Three', categories: ['commercial', 'utility'], datasheetUrl: 'https://www.sungrowpower.com/in/en/products/string-inverter/b-sg110cx' },
-  { id: 'growatt-max125ktl3', brand: 'Growatt', model: 'MAX 125KTL3-X LV', capacityKw: 125, maxInputVoltage: 1100, mpptCount: 10, minString: 12, maxString: 26, efficiency: 0.986, phase: 'Three', categories: ['commercial', 'utility'], datasheetUrl: 'https://photonik.solar/products/inverters/growatt/' },
-  { id: 'goodwe-gw80k-mt', brand: 'GoodWe', model: 'GW80K-MT', capacityKw: 80, maxInputVoltage: 1100, mpptCount: 8, minString: 10, maxString: 24, efficiency: 0.988, phase: 'Three', categories: ['commercial'], datasheetUrl: 'https://www.scribd.com/document/485891275/MT' },
+  // Sungrow CX datasheet: MPPT 200–1000 V, 26 A per MPPT.
+  { id: 'sungrow-sg33cx', brand: 'Sungrow', model: 'SG33CX', capacityKw: 33, maxInputVoltage: 1100, minMpptVoltage: 200, maxMpptVoltage: 1000, maxCurrentPerMppt: 26, mpptCount: 3, minString: 8, maxString: 22, efficiency: 0.985, phase: 'Three', categories: ['commercial'], datasheetUrl: 'https://www.sungrowpower.com/in/en/products/string-inverter/b-sg110cx' },
+  { id: 'sungrow-sg50cx', brand: 'Sungrow', model: 'SG50CX', capacityKw: 50, maxInputVoltage: 1100, minMpptVoltage: 200, maxMpptVoltage: 1000, maxCurrentPerMppt: 26, mpptCount: 5, minString: 10, maxString: 24, efficiency: 0.986, phase: 'Three', categories: ['commercial'], datasheetUrl: 'https://www.sungrowpower.com/in/en/products/string-inverter/b-sg110cx' },
+  { id: 'sungrow-sg110cx', brand: 'Sungrow', model: 'SG110CX', capacityKw: 110, maxInputVoltage: 1100, minMpptVoltage: 200, maxMpptVoltage: 1000, maxCurrentPerMppt: 26, mpptCount: 9, minString: 12, maxString: 24, efficiency: 0.987, phase: 'Three', categories: ['commercial', 'utility'], datasheetUrl: 'https://www.sungrowpower.com/in/en/products/string-inverter/b-sg110cx' },
+  // Growatt MAX 125KTL3-X LV datasheet: MPPT 180–1000 V, 32 A per MPPT, 10 MPPTs.
+  { id: 'growatt-max125ktl3', brand: 'Growatt', model: 'MAX 125KTL3-X LV', capacityKw: 125, maxInputVoltage: 1100, minMpptVoltage: 180, maxMpptVoltage: 1000, maxCurrentPerMppt: 32, mpptCount: 10, minString: 12, maxString: 26, efficiency: 0.988, phase: 'Three', categories: ['commercial', 'utility'], datasheetUrl: 'https://photonik.solar/products/inverters/growatt/' },
+  // GoodWe MT datasheet: 4 MPP trackers (was wrongly 8), MPPT 200–1000 V, 44 A per MPPT.
+  { id: 'goodwe-gw80k-mt', brand: 'GoodWe', model: 'GW80K-MT', capacityKw: 80, maxInputVoltage: 1100, minMpptVoltage: 200, maxMpptVoltage: 1000, maxCurrentPerMppt: 44, mpptCount: 4, minString: 10, maxString: 24, efficiency: 0.988, phase: 'Three', categories: ['commercial'], datasheetUrl: 'https://en.goodwe.com/Ftp/EN/Downloads/Datasheet/GW_MT_Datasheet-EN.pdf' },
 
   // Utility — central / modular inverters (1500 VDC)
-  { id: 'sungrow-sg250hx', brand: 'Sungrow', model: 'SG250HX', capacityKw: 250, maxInputVoltage: 1500, mpptCount: 12, minString: 15, maxString: 30, efficiency: 0.99, phase: 'Three', categories: ['utility'], datasheetUrl: 'https://www.sungrowpower.com/in/en/products/string-inverter' },
-  { id: 'sungrow-sg3125hv', brand: 'Sungrow', model: 'SG3125HV-MV', capacityKw: 3125, maxInputVoltage: 1500, mpptCount: 1, minString: 15, maxString: 30, efficiency: 0.99, phase: 'Three', categories: ['utility'], datasheetUrl: 'https://www.sungrowpower.com/in/en/products/modular-inverter/b-sg3125hv-31-32' },
+  // Sungrow SG250HX datasheet: MPPT 500–1500 V, 26 A per MPPT (2×13 A strings).
+  { id: 'sungrow-sg250hx', brand: 'Sungrow', model: 'SG250HX', capacityKw: 250, maxInputVoltage: 1500, minMpptVoltage: 500, maxMpptVoltage: 1500, maxCurrentPerMppt: 26, mpptCount: 12, minString: 15, maxString: 30, efficiency: 0.99, phase: 'Three', categories: ['utility'], datasheetUrl: 'https://www.sungrowpower.com/in/en/products/string-inverter' },
+  // Sungrow SG3125HV datasheet: MPP window 875–1300 V (central, single MPPT bus).
+  { id: 'sungrow-sg3125hv', brand: 'Sungrow', model: 'SG3125HV-MV', capacityKw: 3125, maxInputVoltage: 1500, minMpptVoltage: 875, maxMpptVoltage: 1300, mpptCount: 1, minString: 15, maxString: 30, efficiency: 0.99, phase: 'Three', categories: ['utility'], datasheetUrl: 'https://www.sungrowpower.com/in/en/products/modular-inverter/b-sg3125hv-31-32' },
 ];
 
 // Returns true if an equipment item (module or inverter) is suitable for the
@@ -379,6 +394,12 @@ interface DesignStoreState {
   setShowIrradianceMap: (v: boolean) => void;
   /** Compute per-module solar access + per-roof shading heatmaps (client-side). */
   runSolarAnalysis: () => Promise<void>;
+  /**
+   * Mark existing solar-access results stale and schedule a debounced re-run.
+   * Call after any edit that changes shading geometry (roofs, obstructions,
+   * modules, inverters). No-op until an analysis has been run at least once.
+   */
+  invalidateSolarAnalysis: () => void;
   /** True while runSolarAnalysis is computing. */
   solarAnalysisComputing: boolean;
 
@@ -440,6 +461,48 @@ function getDesignData(state: DesignStoreState): DesignData {
     solarAccess: state.solarAccess,
     elevationMarkers: state.elevationMarkers,
   };
+}
+
+// ─── Solar-analysis invalidation helpers ─────────────────────────────────────
+
+// Debounce timer for auto re-running the solar analysis after scene edits.
+let solarRecomputeTimer: ReturnType<typeof setTimeout> | null = null;
+
+// Physical inverter body (m) — matches the wall-snap/3D dimensions in the canvas.
+const INVERTER_BODY = { widthM: 0.6, depthM: 0.25, heightM: 0.8 };
+
+/**
+ * Inverters as small prism obstructions so they cast shadows like any other
+ * roof equipment. Wall-mounted units sit at their stored elevation; surface
+ * units sit on whichever roof contains their footprint (else the ground).
+ */
+function inverterOccluderObstructions(s: DesignStoreState): DesignObstruction[] {
+  return s.inverters.map(inv => {
+    const halfW = (INVERTER_BODY.widthM / 2) * s.pxPerMeter;
+    const halfD = (INVERTER_BODY.depthM / 2) * s.pxPerMeter;
+    const rad = ((inv.rotation || 0) * Math.PI) / 180;
+    const cos = Math.cos(rad), sin = Math.sin(rad);
+    const corner = (dx: number, dy: number): Point2D => ({
+      x: inv.x + dx * cos - dy * sin,
+      y: inv.y + dx * sin + dy * cos,
+    });
+    let baseHeight: number;
+    if (inv.mountType === 'wall' && inv.elevation !== undefined) {
+      baseHeight = Math.max(0, inv.elevation - INVERTER_BODY.heightM / 2);
+    } else {
+      const roof = s.roofs.find(r =>
+        r.vertices.length >= 3 && pointInPolygon({ x: inv.x, y: inv.y }, r.vertices));
+      baseHeight = roof ? (roof.baseHeight || 0) + (roof.height || 3) + 0.2 : 0;
+    }
+    return {
+      id: `inv-occluder-${inv.id}`,
+      type: 'other',
+      roofId: inv.roofId || '',
+      vertices: [corner(-halfW, -halfD), corner(halfW, -halfD), corner(halfW, halfD), corner(-halfW, halfD)],
+      height: INVERTER_BODY.heightM,
+      baseHeight,
+    } as DesignObstruction;
+  });
 }
 
 // ─── Create Store ────────────────────────────────────────────────────────────
@@ -672,6 +735,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
   addRoof: (roof) => {
     get().pushHistory();
     set(s => ({ roofs: [...s.roofs, roof], isDirty: true }));
+    get().invalidateSolarAnalysis();
   },
   updateRoof: (id, updates) => {
     get().pushHistory();
@@ -696,6 +760,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
         isDirty: true,
       };
     });
+    get().invalidateSolarAnalysis();
   },
   deleteRoof: (id) => {
     get().pushHistory();
@@ -740,6 +805,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
         isDirty: true,
       };
     });
+    get().invalidateSolarAnalysis();
   },
 
   // ─── Obstructions ────────────────────────────────────────────────────────
@@ -747,6 +813,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
   addObstruction: (obs) => {
     get().pushHistory();
     set(s => ({ obstructions: [...s.obstructions, obs], isDirty: true }));
+    get().invalidateSolarAnalysis();
   },
   updateObstruction: (id, updates) => {
     get().pushHistory();
@@ -754,6 +821,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
       obstructions: s.obstructions.map(o => o.id === id ? { ...o, ...updates } : o),
       isDirty: true,
     }));
+    get().invalidateSolarAnalysis();
   },
   deleteObstruction: (id) => {
     get().pushHistory();
@@ -761,6 +829,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
       obstructions: s.obstructions.filter(o => o.id !== id),
       isDirty: true,
     }));
+    get().invalidateSolarAnalysis();
   },
 
   // ─── Sub-arrays ──────────────────────────────────────────────────────────
@@ -769,6 +838,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
     get().pushHistory();
     set(s => ({ subArrays: [...s.subArrays, sa], isDirty: true }));
     get().updateBOM(sa.id);
+    get().invalidateSolarAnalysis();
   },
   updateSubArray: (id, updates) => {
     get().pushHistory();
@@ -777,6 +847,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
       isDirty: true,
     }));
     get().updateBOM(id);
+    get().invalidateSolarAnalysis();
   },
   deleteSubArray: (id) => {
     get().pushHistory();
@@ -785,6 +856,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
       bomResults: Object.fromEntries(Object.entries(s.bomResults).filter(([subArrayId]) => subArrayId !== id)),
       isDirty: true,
     }));
+    get().invalidateSolarAnalysis();
   },
   setSubArrayMounting: (id, config) => {
     get().pushHistory();
@@ -795,6 +867,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
       isDirty: true,
     }));
     get().updateBOM(id);
+    get().invalidateSolarAnalysis();
   },
   updateBOM: (subArrayId) => {
     const s = get();
@@ -825,6 +898,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
       isDirty: true,
     }));
     get().updateBOM(subArrayId);
+    get().invalidateSolarAnalysis();
   },
   deleteModule: (subArrayId, moduleId) => {
     get().pushHistory();
@@ -837,6 +911,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
       isDirty: true,
     }));
     get().updateBOM(subArrayId);
+    get().invalidateSolarAnalysis();
   },
   deleteModules: (moduleIds) => {
     get().pushHistory();
@@ -848,6 +923,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
       })).filter(sa => sa.modules.length > 0),
       isDirty: true,
     }));
+    get().invalidateSolarAnalysis();
   },
 
   // ─── Inverters ───────────────────────────────────────────────────────────
@@ -855,6 +931,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
   addInverter: (inv) => {
     get().pushHistory();
     set(s => ({ inverters: [...s.inverters, inv], isDirty: true }));
+    get().invalidateSolarAnalysis();
   },
   updateInverter: (id, updates) => {
     get().pushHistory();
@@ -862,6 +939,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
       inverters: s.inverters.map(i => i.id === id ? { ...i, ...updates } : i),
       isDirty: true,
     }));
+    get().invalidateSolarAnalysis();
   },
   deleteInverter: (id) => {
     get().pushHistory();
@@ -869,6 +947,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
       inverters: s.inverters.filter(i => i.id !== id),
       isDirty: true,
     }));
+    get().invalidateSolarAnalysis();
   },
   addStringToInverter: (inverterId, str) => {
     get().pushHistory();
@@ -970,13 +1049,25 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
           let stringSize = 0;
           let stringW = 0;
           let winterVocTotal = 0;
-          
+          let vmppTotal = 0;
+
           const baseMod = allModules[moduleIndex];
-          
+
+          // MPPT-window lower bound on string length (datasheet value when
+          // available): on the hottest day the string Vmpp must stay above the
+          // MPPT minimum or the inverter runs off its MPP. Hot Vmpp tracks the
+          // Pmax (γ) coefficient — Impp barely moves with temperature — at a
+          // ~65 °C worst-case cell temperature.
+          const gammaBase = baseMod.spec.tempCoeffPmax ?? baseMod.spec.tempCoeffVoc * 1.3;
+          const vmppHotBase = baseMod.spec.vmpp * (1 + gammaBase * (65 - 25));
+          const minStrEff = invSpec.minMpptVoltage && vmppHotBase > 0
+            ? Math.max(minStr, Math.ceil(invSpec.minMpptVoltage / vmppHotBase))
+            : minStr;
+
           for (let i = 0; i < remainingModules; i++) {
               const mod = allModules[moduleIndex + i];
               const spec = mod.spec;
-              
+
               if (options?.orientation === 'single') {
                  if (mod.orientation !== baseMod.orientation || Math.abs(mod.tilt - baseMod.tilt) > 1 || Math.abs(mod.azimuth - baseMod.azimuth) > 1) {
                     break;
@@ -986,23 +1077,26 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
               const vocWinter = spec.voc * (1 + spec.tempCoeffVoc * (-5 - 25));
 
               if (winterVocTotal + vocWinter > invSpec.maxInputVoltage) break;
+              // Keep STC string Vmpp inside the MPPT tracking window when known.
+              if (invSpec.maxMpptVoltage && vmppTotal + spec.vmpp > invSpec.maxMpptVoltage) break;
               if (stringSize >= maxStr) break;
-              if (stringW + spec.wattage > (dcCapacityW - currentInverterW) && stringSize >= minStr) break;
+              if (stringW + spec.wattage > (dcCapacityW - currentInverterW) && stringSize >= minStrEff) break;
 
               winterVocTotal += vocWinter;
+              vmppTotal += spec.vmpp;
               stringSize++;
               stringW += spec.wattage;
           }
 
-          if (stringSize >= minStr || (remainingModules > 0 && remainingModules < minStr && targetInverterIndex === newInverters.length - 1)) {
+          if (stringSize >= minStrEff || (remainingModules > 0 && remainingModules < minStrEff && targetInverterIndex === newInverters.length - 1)) {
             if (stringSize === 0) { stringSize = remainingModules; }
 
             // If equal stringing, try to balance
             if (options?.method === 'equal' && remainingModules > stringSize) {
                 // Find how many strings we can make
                 const possibleStrings = Math.min(
-                    invSpec.mpptCount - currentMppt, 
-                    Math.floor(remainingModules / minStr)
+                    invSpec.mpptCount - currentMppt,
+                    Math.floor(remainingModules / minStrEff)
                 );
                 if (possibleStrings > 1) {
                     const totalAvailable = Math.min(remainingModules, possibleStrings * maxStr);
@@ -1028,7 +1122,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
             currentInverterW += stringW;
             currentMppt = (currentMppt + 1) % invSpec.mpptCount;
             stringAddedToInverter = true;
-          } else if (stringSize > 0 && stringSize < minStr) {
+          } else if (stringSize > 0 && stringSize < minStrEff) {
              break;
           }
         }
@@ -1083,6 +1177,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
     } while (needsMoreInverters);
 
     set({ inverters: newInverters, isDirty: true });
+    get().invalidateSolarAnalysis();
   },
 
   // ─── Dimensions ──────────────────────────────────────────────────────────
@@ -1146,6 +1241,25 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
     irradianceMap: { ...s.irradianceMap, enabled: v },
   })),
 
+  invalidateSolarAnalysis: () => {
+    const s = get();
+    // Nothing to refresh until an analysis has been run/displayed at least once.
+    const hasResults = s.solarAccessRun || s.irradianceMap.enabled ||
+      Object.keys(s.solarAccess).length > 0 || Object.keys(s.roofHeatmaps).length > 0;
+    if (!hasResults) return;
+    set({ solarAccessStale: true });
+    if (solarRecomputeTimer) clearTimeout(solarRecomputeTimer);
+    const schedule = (delayMs: number) => {
+      solarRecomputeTimer = setTimeout(() => {
+        solarRecomputeTimer = null;
+        // A run is in flight — retry shortly so we recompute with the final scene.
+        if (get().solarAnalysisComputing) { schedule(500); return; }
+        get().runSolarAnalysis();
+      }, delayMs);
+    };
+    schedule(800);
+  },
+
   runSolarAnalysis: async () => {
     const s = get();
     if (s.solarAnalysisComputing) return;
@@ -1154,7 +1268,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
       const lat = s.locationData?.lat ?? s.projectOrigin?.lat ?? s.latitude ?? 28.6139;
       const lng = s.locationData?.lng ?? s.projectOrigin?.lng ?? 77.2090;
 
-      const { generateRoofGridPoints, calculateShadingForPoints, calculateModuleSolarAccess } =
+      const { generateRoofGridPoints, calculateShadingForPoints, calculateModuleSolarAccess, buildModuleOccludersForHeatmap } =
         await import('../engine/ShadingEngine');
 
       // Roof top-surface height per roof (for module elevation).
@@ -1162,6 +1276,19 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
       for (const roof of s.roofs) {
         roofZById[roof.id] = (roof.baseHeight || 0) + (roof.height || 3) + 0.2;
       }
+
+      // Obstructions sit ON their roof in the 3D scene, so give the shading
+      // engine the same base elevation. Without this, a 0.6 m chimney occludes
+      // z 0–0.6 m while the roof surface is at ~3.2 m — it could never cast a
+      // shadow on the map. Ground objects (no roof) keep base 0.
+      const obstructionsWithBase = s.obstructions.map(o => {
+        if ((o as any).baseHeight !== undefined) return o;
+        const roofZ = roofZById[o.roofId];
+        return roofZ !== undefined ? ({ ...o, baseHeight: roofZ } as DesignObstruction) : o;
+      });
+
+      // Everything that casts shadows: drawn obstructions + inverter bodies.
+      const occluderObstructions = [...obstructionsWithBase, ...inverterOccluderObstructions(s)];
 
       // 1. Per-module solar access.
       // Computed entirely client-side in the shading Web Worker. The previous
@@ -1189,7 +1316,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
       if (allModules.length > 0) {
         try {
           const localAccess = await calculateModuleSolarAccess(
-            allModules, s.obstructions, lat, lng, s.pxPerMeter,
+            allModules, occluderObstructions, lat, lng, s.pxPerMeter,
             3.2, undefined, s.energyOptions.skyViewFactor,
           );
           get().setSolarAccess({ success: true, data: localAccess });
@@ -1201,18 +1328,20 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
         }
       }
 
-      // 2. Per-roof shading heatmaps.
+      // 2. Per-roof shading heatmaps. Module quads are occluders here too, so
+      // panels and inter-row shadows darken the roof map like obstructions do.
+      const moduleOccluders = buildModuleOccludersForHeatmap(allModules, s.pxPerMeter);
       const allHeatmaps: Record<string, any> = { ...get().roofHeatmaps };
       for (const roof of s.roofs) {
         const pts = generateRoofGridPoints(roof, s.pxPerMeter, false);
         if (pts.length === 0) continue;
         const shadingRes = await calculateShadingForPoints(
-          pts, s.obstructions, lat, lng, roof.tilt || 0, roof.azimuth || 180, s.pxPerMeter,
-          undefined, [], s.energyOptions.skyViewFactor,
+          pts, occluderObstructions, lat, lng, roof.tilt || 0, roof.azimuth || 180, s.pxPerMeter,
+          undefined, moduleOccluders, s.energyOptions.skyViewFactor,
         );
         allHeatmaps[roof.id] = shadingRes;
       }
-      set({ roofHeatmaps: allHeatmaps, solarAccessRun: true });
+      set({ roofHeatmaps: allHeatmaps, solarAccessRun: true, solarAccessStale: false });
     } catch (e) {
       console.error('runSolarAnalysis failed', e);
     } finally {
@@ -1323,6 +1452,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
       selectedType: null,
       isDirty: true,
     }));
+    get().invalidateSolarAnalysis();
   },
 
   // ─── Clipboard ───────────────────────────────────────────────────────────
@@ -1425,6 +1555,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
       historyIndex: s.historyIndex - 1,
       isDirty: true,
     });
+    get().invalidateSolarAnalysis();
   },
 
   redo: () => {
@@ -1436,6 +1567,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
       historyIndex: s.historyIndex + 1,
       isDirty: true,
     });
+    get().invalidateSolarAnalysis();
   },
 
   // ─── Save / Load ─────────────────────────────────────────────────────────
@@ -1496,6 +1628,8 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
           ...(typeof p.lat === 'number' && typeof p.lng === 'number'
             ? { projectOrigin: { lat: p.lat, lng: p.lng, alt: 0 } }
             : {}),
+          roofHeatmaps: {},
+          solarAccessStale: false,
           isDirty: false,
           history: [],
           historyIndex: -1,
@@ -1508,6 +1642,8 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
       if (raw) {
          set({
             ...JSON.parse(raw),
+            roofHeatmaps: {},
+            solarAccessStale: false,
             isDirty: false,
             history: [],
             historyIndex: -1
@@ -1567,7 +1703,8 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
     try {
       const data: DesignData = JSON.parse(json);
       get().pushHistory();
-      set({ ...data, isDirty: true });
+      set({ ...data, roofHeatmaps: {}, isDirty: true });
+      get().invalidateSolarAnalysis();
     } catch (e) {
       console.error('Failed to import JSON', e);
     }

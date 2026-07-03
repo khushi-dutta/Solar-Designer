@@ -16,12 +16,13 @@ export default function TextFormatToolbar() {
   };
 
   return (
-    <div style={{
+    <div className="text-format-toolbar" style={{
       position: 'absolute',
       top: 12,
       left: '50%',
       transform: 'translateX(-50%)',
       zIndex: 100,
+      maxWidth: 'calc(100vw - 24px)',
       background: '#1a1d27ee',
       border: '1px solid #2a2d3a',
       borderRadius: 6,
@@ -33,6 +34,7 @@ export default function TextFormatToolbar() {
       fontSize: 12,
       boxShadow: '0 4px 6px rgba(0,0,0,0.3)',
       backdropFilter: 'blur(4px)',
+      overflowX: 'auto',
     }}>
       {/* Size */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

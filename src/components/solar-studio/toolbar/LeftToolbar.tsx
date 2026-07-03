@@ -82,7 +82,7 @@ const TOOLS: (ToolDef | 'divider')[] = [
 ];
 
 export default function LeftToolbar() {
-  const { activeTool, setActiveTool, showIrradianceMap, setShowIrradianceMap, solarAccessRun, setSolarAccessRun, runSolarAnalysis, solarAccess, setMobileDrawer } = useDesignStore();
+  const { activeTool, setActiveTool, showIrradianceMap, setShowIrradianceMap, solarAccessRun, setSolarAccessRun, runSolarAnalysis, solarAccess, solarAccessStale, setMobileDrawer } = useDesignStore();
   const [openSub, setOpenSub] = useState<string | null>(null);
   const [hoveredTool, setHoveredTool] = useState<string | null>(null);
   const [isWireSizeModalOpen, setIsWireSizeModalOpen] = useState(false);
@@ -98,12 +98,12 @@ export default function LeftToolbar() {
     } else if (tool.id === 'irradiance_map') {
       const turningOn = !showIrradianceMap;
       setShowIrradianceMap(turningOn);
-      if (turningOn && Object.keys(solarAccess).length === 0) runSolarAnalysis();
+      if (turningOn && (Object.keys(solarAccess).length === 0 || solarAccessStale)) runSolarAnalysis();
       setOpenSub(null);
     } else if (tool.id === 'solar_access') {
       const turningOn = !solarAccessRun;
       setSolarAccessRun(turningOn);
-      if (turningOn && Object.keys(solarAccess).length === 0) runSolarAnalysis();
+      if (turningOn && (Object.keys(solarAccess).length === 0 || solarAccessStale)) runSolarAnalysis();
       setOpenSub(null);
     } else if (tool.tool) {
       setActiveTool(tool.tool);
@@ -116,14 +116,14 @@ export default function LeftToolbar() {
     if (subTool === 'irradiance_map') {
       const turningOn = !showIrradianceMap;
       setShowIrradianceMap(turningOn);
-      if (turningOn && Object.keys(solarAccess).length === 0) runSolarAnalysis();
+      if (turningOn && (Object.keys(solarAccess).length === 0 || solarAccessStale)) runSolarAnalysis();
       setOpenSub(null);
       return;
     }
     if (subTool === 'solar_access') {
       const turningOn = !solarAccessRun;
       setSolarAccessRun(turningOn);
-      if (turningOn && Object.keys(solarAccess).length === 0) runSolarAnalysis();
+      if (turningOn && (Object.keys(solarAccess).length === 0 || solarAccessStale)) runSolarAnalysis();
       setOpenSub(null);
       return;
     }

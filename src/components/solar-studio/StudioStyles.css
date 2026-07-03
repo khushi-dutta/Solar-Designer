@@ -2,6 +2,18 @@
    Solar Design Studio — Styles (Apple/Tesla Aesthetic)
    ============================================================================= */
 
+/* Scoped border-box reset. The full-width bars (top bar, canvas bottom bar,
+   left toolbar) add horizontal padding on top of a 100%/fixed width and assume
+   border-box. A third-party reset (MUI/antd) flips the default back to
+   content-box, which made those bars render wider than their container and
+   overflow/clip their right-hand controls. Enforce border-box for the studio. */
+.studio-container,
+.studio-container *,
+.studio-container *::before,
+.studio-container *::after {
+  box-sizing: border-box;
+}
+
 .studio-container {
   display: flex;
   flex-direction: column;
@@ -43,18 +55,35 @@
   display: flex;
   align-items: center;
   gap: 16px;
+  flex-shrink: 0;
 }
 
 .studio-topbar-center {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 
+/* The action group is allowed to shrink below its content width and scroll
+   horizontally instead of overflowing/clipping the top bar. Without this the
+   right-hand buttons (Save, undo, redo …) get cut off on any viewport narrower
+   than the full toolbar (tablets, phones, and even ~1440px laptops). */
 .studio-topbar-right {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;            /* Firefox */
+  -webkit-overflow-scrolling: touch;
+}
+.studio-topbar-right::-webkit-scrollbar {
+  display: none;                    /* WebKit */
+}
+.studio-topbar-right > * {
+  flex-shrink: 0;                   /* keep each control its natural size */
 }
 
 .studio-title {
@@ -967,6 +996,21 @@ input:checked + .slider:before { transform: translateX(14px); background-color: 
   color: #737373;
 }
 
+
+/* ─── Floating text-format toolbar ──────────────────────────────────────────
+   Constrained to the viewport (maxWidth set inline) and scrolls horizontally on
+   narrow screens so its fields never spill off either edge. */
+.text-format-toolbar {
+  flex-wrap: nowrap;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.text-format-toolbar::-webkit-scrollbar {
+  display: none;
+}
+.text-format-toolbar > * {
+  flex-shrink: 0;
+}
 
 /* =============================================================================
    MOBILE RESPONSIVENESS

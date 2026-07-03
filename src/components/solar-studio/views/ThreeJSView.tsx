@@ -20,6 +20,95 @@ import { monthlyPoaIrradiation } from '../engine/EnergyYield';
 import { generateStructure, resolveMountingConfig } from '../engine/MountingStructureEngine';
 import type { StructuralMember, StructuralMaterial, StructuralAssembly, DesignSubArray, DesignRoof, DesignObstruction, DesignInverter } from '../store/types';
 import { pointInPolygon, getMercatorMetersPerPixel, insetPolygon } from '../utils/geometry';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+
+// ─── PV module face texture ──────────────────────────────────────────────────
+// Procedural half-cut cell grid + busbars, drawn in light greys so the
+// per-instance tint colours (solar access / string colours) stay readable:
+// the texture supplies cell structure, the tint supplies the data colour.
+let pvTextureCache: THREE.CanvasTexture | null = null;
+function getPvModuleTexture(): THREE.CanvasTexture {
+  if (pvTextureCache) return pvTextureCache;
+  const w = 512, h = 768;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  // Frame margin (brightest — reads as the aluminium frame once tinted).
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, w, h);
+  const frame = 14;
+  // Backsheet visible in the cell gaps.
+  ctx.fillStyle = '#eef1f5';
+  ctx.fillRect(frame, frame, w - 2 * frame, h - 2 * frame);
+
+  const cols = 6, rows = 12, gap = 4;
+  const cw = (w - 2 * frame - gap * (cols + 1)) / cols;
+  const ch = (h - 2 * frame - gap * (rows + 1)) / rows;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const x = frame + gap + c * (cw + gap);
+      const y = frame + gap + r * (ch + gap);
+      // Cell body, slightly darker than the gaps.
+      ctx.fillStyle = '#c3ccd7';
+      ctx.fillRect(x, y, cw, ch);
+      // Chamfered mono-cell corners.
+      ctx.fillStyle = '#eef1f5';
+      const cut = 6;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + cut, y); ctx.lineTo(x, y + cut); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x + cw, y); ctx.lineTo(x + cw - cut, y); ctx.lineTo(x + cw, y + cut); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x, y + ch); ctx.lineTo(x + cut, y + ch); ctx.lineTo(x, y + ch - cut); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x + cw, y + ch); ctx.lineTo(x + cw - cut, y + ch); ctx.lineTo(x + cw, y + ch - cut); ctx.fill();
+      // Fine vertical busbars.
+      ctx.strokeStyle = '#dde3ea';
+      ctx.lineWidth = 1.5;
+      for (let b = 1; b <= 5; b++) {
+        const bx = x + (cw * b) / 6;
+        ctx.beginPath(); ctx.moveTo(bx, y + 1); ctx.lineTo(bx, y + ch - 1); ctx.stroke();
+      }
+    }
+  }
+  // Half-cut centre gap.
+  ctx.fillStyle = '#f3f5f8';
+  ctx.fillRect(frame, h / 2 - 3, w - 2 * frame, 6);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  pvTextureCache = tex;
+  return tex;
+}
+
+/**
+ * Image-based lighting from a local RoomEnvironment (no network fetch), so
+ * panel glass and aluminium pick up real reflections. Intensity tracks the
+ * sun elevation so reflections fade out through twilight and at night.
+ */
+function SceneEnvironment({ store }: { store: any }) {
+  const { gl, scene } = useThree();
+
+  useEffect(() => {
+    const pmrem = new THREE.PMREMGenerator(gl);
+    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTex;
+    return () => {
+      scene.environment = null;
+      envTex.dispose();
+      pmrem.dispose();
+    };
+  }, [gl, scene]);
+
+  const sim = store.sunSimulation;
+  const elevation = sim?.enabled ? (sim.sunElevation ?? 45) : 45;
+  useEffect(() => {
+    scene.environmentIntensity = elevation > 0
+      ? 0.25 + 0.35 * Math.min(1, elevation / 40)
+      : 0.05;
+  }, [scene, elevation]);
+
+  return null;
+}
 
 function Ground3D({ lat, lng, imageUrl }: { lat: number; lng: number; imageUrl?: string }) {
   const [texture, setTexture] = useState<THREE.Texture | null>(null);
@@ -299,10 +388,11 @@ export default function ThreeJSView() {
         </svg>
       </div>
 
-      <Canvas shadows dpr={[1, 2]}
+      <Canvas shadows="soft" dpr={[1, 2]}
         gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping }}>
         <Suspense fallback={null}>
           <DynamicSky store={store} />
+          <SceneEnvironment store={store} />
           <PerspectiveCamera makeDefault fov={45} position={[20, 25, 30]} />
           <OrbitControls 
             ref={controlsRef}
@@ -1209,7 +1299,9 @@ const panelGeo = useMemo(() => {
       // Panels always represent SOLAR ACCESS (shading %). The irradiance map is
       // a separate roof-surface overlay, so we don't recolour panels for it.
       const saPct = store.solarAccess[mod.id];
-      let colorStr = '#2563eb';
+      // Deep navy default so untinted modules read as real mono cells; data
+      // tints (solar access / stringing) override it with legend colours.
+      let colorStr = '#24405e';
       if (store.layers.stringing && stringColorMap && stringColorMap.has(mod.id)) {
         colorStr = stringColorMap.get(mod.id)!;
       } else if (store.solarAccessRun && saPct !== undefined) {
@@ -1227,11 +1319,14 @@ const panelGeo = useMemo(() => {
   return (
     <group>
       <instancedMesh ref={panelRef} args={[undefined, undefined, sa.modules.length]} geometry={panelGeo} castShadow receiveShadow frustumCulled={false}>
-        <meshPhysicalMaterial 
-          metalness={0.7} 
-          roughness={0.15} 
+        {/* Dielectric glass-over-cells: the cell-grid map is modulated by the
+            per-instance tint, so data colours keep their legend meaning. */}
+        <meshPhysicalMaterial
+          map={getPvModuleTexture()}
+          metalness={0.15}
+          roughness={0.3}
           clearcoat={1}
-          clearcoatRoughness={0.1}
+          clearcoatRoughness={0.12}
         />
       </instancedMesh>
       <StructureMemberInstances assembly={assembly} structureType={mountingConfig.structureType} />

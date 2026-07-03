@@ -138,14 +138,17 @@ export default function DesignCanvas() {
     return map;
   }, [store.inverters, store.layers.stringing]);
 
-  // Per-roof irradiance fill colour (for the Irradiance Map on roof faces).
-  // Each roof's annual plane-of-array irradiation is computed from its own
-  // tilt/azimuth + site climate, then normalised against the best orientation
-  // at this latitude and mapped onto a blue(low)→red(high) flux ramp — so a
-  // south-facing face reads hot and a north-facing face reads cold, like ARKA.
-  const roofIrradianceColor = useMemo(() => {
-    const map = new Map<string, string>();
-    if (!store.irradianceMap.enabled) return map;
+  // Irradiance Map rendering data for roof faces:
+  //  - flatColors: one orientation-only colour per roof (annual plane-of-array
+  //    irradiation from tilt/azimuth + site climate). Instant feedback, and the
+  //    fallback until the ray-traced analysis has produced heatmap data.
+  //  - images: per-roof offscreen canvases of the ray-traced shading heatmap
+  //    (per-cell solar access × orientation flux), so obstruction, panel and
+  //    inverter shadows darken the 2D map — like ARKA.
+  const { flatColors: roofIrradianceColor, images: roofHeatmapImages } = useMemo(() => {
+    const flatColors = new Map<string, string>();
+    const images = new Map<string, { canvas: HTMLCanvasElement; x: number; y: number; width: number; height: number }>();
+    if (!store.irradianceMap.enabled) return { flatColors, images };
 
     const lat = store.locationData?.lat ?? store.latitude ?? 28.6;
     const clearness = store.weatherData.monthlyClearness ?? undefined;
@@ -178,10 +181,43 @@ export default function DesignCanvas() {
 
     for (const roof of store.roofs) {
       const annual = annualFor(roof.tilt || 0, roof.azimuth || 180);
-      map.set(roof.id, ramp((annual - worst) / range));
+      flatColors.set(roof.id, ramp((annual - worst) / range));
+
+      // Ray-traced per-cell heatmap (points are in world metres, access 0..1).
+      const heatmapData = store.roofHeatmaps?.[roof.id];
+      if (!heatmapData || Object.keys(heatmapData).length === 0 || roof.vertices.length < 3) continue;
+
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const v of roof.vertices) {
+        if (v.x < minX) minX = v.x; if (v.x > maxX) maxX = v.x;
+        if (v.y < minY) minY = v.y; if (v.y > maxY) maxY = v.y;
+      }
+      const wPx = maxX - minX, hPx = maxY - minY;
+      if (wPx <= 0 || hPx <= 0) continue;
+
+      const res = 4; // offscreen px per metre (matches the 0.25 m sampling grid)
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.ceil((wPx / store.pxPerMeter) * res));
+      canvas.height = Math.max(1, Math.ceil((hPx / store.pxPerMeter) * res));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) continue;
+
+      // Unshaded orientation colour fills the gaps between samples.
+      ctx.fillStyle = ramp((annual - worst) / range);
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const cellPx = Math.ceil(0.5 * res); // 0.5 m cells cover the 0.25 m grid
+      for (const d of Object.values(heatmapData) as any[]) {
+        const access = d.solarAccess ?? (d.relativeIrradiance ?? 0) / 100;
+        const px = Math.floor(((d.x * store.pxPerMeter - minX) / wPx) * canvas.width) - cellPx / 2;
+        const py = Math.floor(((d.y * store.pxPerMeter - minY) / hPx) * canvas.height) - cellPx / 2;
+        ctx.fillStyle = ramp((annual * access - worst) / range);
+        ctx.fillRect(px, py, cellPx, cellPx);
+      }
+      images.set(roof.id, { canvas, x: minX, y: minY, width: wPx, height: hPx });
     }
-    return map;
-  }, [store.irradianceMap.enabled, store.roofs, store.locationData, store.latitude, store.weatherData.monthlyClearness]);
+    return { flatColors, images };
+  }, [store.irradianceMap.enabled, store.roofs, store.roofHeatmaps, store.pxPerMeter, store.locationData, store.latitude, store.weatherData.monthlyClearness]);
 
   // Resize observer
   useEffect(() => {
@@ -866,6 +902,8 @@ export default function DesignCanvas() {
         }}>
           <div style={{ fontSize: 10, color: '#f59e0b', fontWeight: 600, marginBottom: 2 }}>
             ☀ Irradiance Map (roof)
+            {store.solarAnalysisComputing && <span style={{ color: '#94a3b8', fontWeight: 400 }}> · computing…</span>}
+            {!store.solarAnalysisComputing && store.solarAccessStale && <span style={{ color: '#ef4444', fontWeight: 400 }}> · stale</span>}
           </div>
           <div style={{
             width: 140, height: 10, borderRadius: 4,
@@ -989,6 +1027,31 @@ export default function DesignCanvas() {
                     }
                   }}
                 />
+                {/* Ray-traced shading heatmap overlay (obstruction/panel/inverter shadows) */}
+                {(() => {
+                  const heat = roofHeatmapImages.get(roof.id);
+                  if (!heat) return null;
+                  return (
+                    <Group
+                      listening={false}
+                      clipFunc={(ctx) => {
+                        ctx.beginPath();
+                        roof.vertices.forEach((v, i) => i === 0 ? ctx.moveTo(v.x, v.y) : ctx.lineTo(v.x, v.y));
+                        ctx.closePath();
+                      }}
+                    >
+                      <KonvaImage
+                        image={heat.canvas}
+                        x={heat.x}
+                        y={heat.y}
+                        width={heat.width}
+                        height={heat.height}
+                        opacity={store.solarAccessStale ? 0.5 : 0.9}
+                        listening={false}
+                      />
+                    </Group>
+                  );
+                })()}
                 {store.layers.setbackLines && roof.vertices.length >= 3 && (() => {
                   let avg = (roof.setbacks.n + roof.setbacks.e + roof.setbacks.s + roof.setbacks.w) / 4;
                   if (roof.templateType === 'tilted_mount') {

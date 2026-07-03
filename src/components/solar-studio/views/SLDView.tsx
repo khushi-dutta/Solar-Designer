@@ -121,8 +121,13 @@ export default function SLDView() {
         : (invSpec.capacityKw * 1000) / (230 * 0.98);
       const acDesignA = acNominalA * 1.25;
 
-      // Protection ratings (per standards).
-      const stringFuseA = standardFuse(stringIsc * 1.56);                 // IEC 60269-6 (≈1.5–2×Isc)
+      // Protection ratings (per standards). String fuse: 1.56×Isc rounded up
+      // to a standard rating (IEC 60269-6), but never above the module's max
+      // series fuse — a bigger fuse could not protect the module.
+      const fuseCalcA = standardFuse(stringIsc * 1.56);
+      const stringFuseA = modSpec.maxSeriesFuse
+        ? Math.min(fuseCalcA, modSpec.maxSeriesFuse)
+        : fuseCalcA;
       const dcMainA = standardBreaker(stringIsc * totalStrings * 1.25);   // combined array
       const dcIsolatorA = standardBreaker(arrayDcCurrent * 1.25);
       const acBreakerA = standardBreaker(acDesignA);
