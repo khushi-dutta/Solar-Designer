@@ -1467,8 +1467,14 @@ export default function DesignCanvas() {
                       roofId: mount.roofId,
                       wallIndex: mount.wallIndex
                     });
+                    // Reset Konva node position to the snapped coordinates so the
+                    // internal position matches the store — prevents visual desync.
+                    e.target.position({ x: mount.x, y: mount.y });
                   } else {
-                    store.updateInverter(inv.id, { x: e.target.x(), y: e.target.y() });
+                    store.updateInverter(inv.id, { 
+                      x: e.target.x(), y: e.target.y(),
+                      mountType: undefined, roofId: undefined, wallIndex: undefined 
+                    });
                   }
                 }}
               >

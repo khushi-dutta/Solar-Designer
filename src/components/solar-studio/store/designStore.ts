@@ -1710,3 +1710,8 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
     }
   },
 }));
+
+// Dev-only: expose the store for debugging from the browser console.
+if (import.meta.env.DEV && typeof window !== 'undefined') {
+  (window as unknown as Record<string, unknown>).__designStore = useDesignStore;
+}

@@ -1,0 +1,460 @@
+// =============================================================================
+// Unified Engineering Bill of Materials (BOM) Engine
+// =============================================================================
+// Synthesizes data across all solar design subsystems:
+//   1. Primary Equipment (PV Modules & Inverters from databases)
+//   2. 3D DC String Wiring (from physical string routing in WireRoutingEngine)
+//   3. SLD-Driven Switchgear & Protection (MCBs, SPDs, Fuses, ACDB, DCDB from sld-calculator)
+//   4. Earthing & Lightning Protection (Earth pits, strips, electrodes per IS 3043 / IS 2309)
+//   5. Structural Mounting Structure (Rafters, purlins, columns, rails, fasteners, foundations)
+//   6. Balance of System (Conduits, cable trays, ties, safety labels, LOTO, fire safety)
+//
+// Compliant with IS 732, IS 3043, IS 8130, IS 875, IEC 60228, CEA 2013 Regulations.
+// =============================================================================
+
+import type { BOMItem } from '../store/types';
+import { MODULE_DATABASE, INVERTER_DATABASE, matchesProjectType } from '../store/designStore';
+import { calculateStringWireLength3D } from './WireRoutingEngine';
+import { generateStructure, resolveMountingConfig, generateBOM } from './MountingStructureEngine';
+import { generateSLDConfiguration } from '../../../utils/sld-calculator';
+
+function round(val: number, decimals: number = 1): number {
+  const factor = Math.pow(10, decimals);
+  return Math.round(val * factor) / factor;
+}
+
+/**
+ * Generates a comprehensive, bankable engineering Bill of Materials for the entire project.
+ */
+export function generateUnifiedProjectBOM(store: any): BOMItem[] {
+  const items: BOMItem[] = [];
+
+  // ─── 0. System Capacity & Basic Metrics ──────────────────────────────────────
+  const totalModules = store.subArrays.reduce((s: number, sa: any) => s + (sa.modules?.length || 0), 0);
+  
+  let systemKw = 0;
+  let primaryModuleSpec: any = null;
+  const moduleCountsBySpec = new Map<string, { spec: any; count: number }>();
+
+  for (const sa of store.subArrays) {
+    const spec = MODULE_DATABASE.find((m: any) => m.id === sa.moduleSpecId);
+    if (spec) {
+      if (!primaryModuleSpec) primaryModuleSpec = spec;
+      const count = sa.modules?.length || 0;
+      systemKw += (count * spec.wattage) / 1000;
+      
+      const prev = moduleCountsBySpec.get(spec.id) || { spec, count: 0 };
+      prev.count += count;
+      moduleCountsBySpec.set(spec.id, prev);
+    }
+  }
+
+  if (!primaryModuleSpec && MODULE_DATABASE.length > 0) {
+    primaryModuleSpec = MODULE_DATABASE[0];
+  }
+
+  const projType = store.projectConfig?.type;
+  let primaryInverterSpec: any = null;
+  const inverterCountsBySpec = new Map<string, { spec: any; count: number; inverters: any[] }>();
+
+  if (store.inverters && store.inverters.length > 0) {
+    for (const inv of store.inverters) {
+      const spec = INVERTER_DATABASE.find((s: any) => s.id === inv.inverterSpecId) ||
+                   INVERTER_DATABASE.find((i: any) => i.id === store.projectConfig?.defaultInverterId) ||
+                   INVERTER_DATABASE[0];
+      if (!primaryInverterSpec) primaryInverterSpec = spec;
+      const qty = inv.quantity || 1;
+      const prev = inverterCountsBySpec.get(spec.id) || { spec, count: 0, inverters: [] };
+      prev.count += qty;
+      prev.inverters.push(inv);
+      inverterCountsBySpec.set(spec.id, prev);
+    }
+  } else if (systemKw > 0) {
+    primaryInverterSpec =
+      INVERTER_DATABASE.find((i: any) => i.id === store.projectConfig?.defaultInverterId) ||
+      INVERTER_DATABASE.find((i: any) => matchesProjectType(i, projType)) ||
+      INVERTER_DATABASE[0];
+    const estCount = Math.max(1, Math.ceil(systemKw / (primaryInverterSpec?.capacityKw || 10)));
+    inverterCountsBySpec.set(primaryInverterSpec.id, { spec: primaryInverterSpec, count: estCount, inverters: [] });
+  }
+
+  // ─── 1. Primary Equipment — PV Modules ───────────────────────────────────────
+  for (const { spec, count } of moduleCountsBySpec.values()) {
+    if (count <= 0) continue;
+    const unitWt = spec.weightKg || 22;
+    const totalWt = round(count * unitWt);
+    const kwp = round((count * spec.wattage) / 1000, 2);
+    items.push({
+      category: 'Primary Equipment - Modules',
+      description: `${spec.brand || 'Solar'} ${spec.model || 'PV Module'} - ${spec.wattage}Wp (${spec.technology || 'Mono PERC Bifacial/Monofacial'})`,
+      make: spec.brand || 'Tier-1 Standard',
+      unit: 'Nos',
+      quantity: count,
+      unitWeightKg: unitWt,
+      totalWeightKg: totalWt,
+      notes: `Total Sub-capacity: ${kwp} kWp | Voc: ${spec.voc || 49.5}V, Isc: ${spec.isc || 13.85}A, Efficiency: ${spec.efficiency || 21.5}%`
+    });
+  }
+
+  // ─── 2. Primary Equipment — Inverters ────────────────────────────────────────
+  for (const { spec, count } of inverterCountsBySpec.values()) {
+    if (count <= 0) continue;
+    const unitWt = spec.weightKg || 25;
+    const totalWt = round(count * unitWt);
+    const phaseStr = spec.phase === '3-Phase' || spec.phase === 'TRIPLE' || String(spec.phase).includes('3') ? 'Three-Phase' : 'Single-Phase';
+    items.push({
+      category: 'Primary Equipment - Inverters',
+      description: `${spec.brand || 'Solar'} ${spec.model || 'Grid-Tie Inverter'} - ${spec.capacityKw} kW (${phaseStr}, ${spec.mpptCount || 2} MPPT)`,
+      make: spec.brand || 'Tier-1 Standard',
+      unit: 'Nos',
+      quantity: count,
+      unitWeightKg: unitWt,
+      totalWeightKg: totalWt,
+      notes: `Max DC Input: ${spec.maxInputVoltage || 1000}V | Max Efficiency: ${spec.efficiency || 98.5}% | IP65 Enclosure`
+    });
+  }
+
+  // ─── 3. BOS — DC Wiring & Connectors ─────────────────────────────────────────
+  let totalDcWireMeters = 0;
+  let totalStrings = 0;
+
+  if (store.inverters && store.inverters.length > 0) {
+    for (const inv of store.inverters) {
+      if (inv.strings && inv.strings.length > 0) {
+        for (const str of inv.strings) {
+          totalStrings++;
+          const len = calculateStringWireLength3D(store, inv, str);
+          totalDcWireMeters += len > 0 ? len : 25;
+        }
+      } else {
+        const estStrings = Math.max(1, Math.round((inv.quantity || 1) * (primaryInverterSpec?.capacityKw || 5) / 3.5));
+        totalStrings += estStrings;
+        totalDcWireMeters += estStrings * 30;
+      }
+    }
+  } else if (systemKw > 0) {
+    totalStrings = Math.max(1, Math.round(systemKw / 3.5));
+    totalDcWireMeters = totalStrings * 30;
+  }
+
+  if (totalDcWireMeters > 0) {
+    const dcCableQty = round(totalDcWireMeters * 1.1); // 10% installation contingency
+    const wireSize = (primaryModuleSpec?.impp > 15 || dcCableQty > 300) ? '6 mm²' : '4 mm²';
+    const unitWt = wireSize.includes('6') ? 0.075 : 0.055;
+    items.push({
+      category: 'BOS - DC Wiring & Connectors',
+      description: `DC Solar Cable ${wireSize} Cu/XLPE (UV Resistant, Dual Insulated, Red & Black, TUV/EN 50618)`,
+      make: 'Polycab / Siechem / Apar / KEI',
+      unit: 'mtr',
+      quantity: dcCableQty,
+      unitWeightKg: unitWt,
+      totalWeightKg: round(dcCableQty * unitWt),
+      notes: `Sized for Impp=${primaryModuleSpec?.impp || 13}A with <1.5% voltage drop. Includes 3D routing length + 20% bend slack + 10% installation allowance.`
+    });
+  }
+
+  if (totalStrings > 0) {
+    const mc4Pairs = round(totalStrings * 2 + Math.ceil(totalModules / 15));
+    items.push({
+      category: 'BOS - DC Wiring & Connectors',
+      description: 'MC4 Connectors (1000V/1500V DC, IP68 Rated Male & Female Pair with Snap-In Lock)',
+      make: 'Stäubli / Elmex / Amphenol',
+      unit: 'Pairs',
+      quantity: mc4Pairs,
+      unitWeightKg: 0.02,
+      totalWeightKg: round(mc4Pairs * 0.02),
+      notes: 'String home-run terminations at modules/inverter and inter-table jumper connectors per IEC 62852.'
+    });
+  }
+
+  // ─── 4. SLD-Driven Switchgear & Protection ───────────────────────────────────
+  if (systemKw > 0) {
+    const panelSpecs: any = {
+      wattage: primaryModuleSpec?.wattage || 540,
+      voc: primaryModuleSpec?.voc || 49.5,
+      vmpp: primaryModuleSpec?.vmpp || 41.5,
+      isc: primaryModuleSpec?.isc || 13.85,
+      impp: primaryModuleSpec?.impp || 13.01,
+      tempCoeffVoc: primaryModuleSpec?.tempCoeffVoc || -0.0028
+    };
+    const invSpecs: any = {
+      capacityKw: primaryInverterSpec?.capacityKw || systemKw,
+      maxInputVoltage: primaryInverterSpec?.maxInputVoltage || 1000,
+      mpptCount: primaryInverterSpec?.mpptCount || 2,
+      phase: (primaryInverterSpec?.phase === '3-Phase' || primaryInverterSpec?.phase === 'TRIPLE' || String(primaryInverterSpec?.phase).includes('3')) ? 'Three' : 'Single'
+    };
+    
+    const sldConfig = generateSLDConfiguration(systemKw, totalModules, panelSpecs, invSpecs);
+    const invCount = store.inverters?.length || 1;
+
+    // DC Combiner Box
+    const dcdbDesc = totalStrings <= 2 ? '2 IN 2 OUT' : totalStrings <= 4 ? '4 IN 4 OUT' : totalStrings <= 6 ? '6 IN 6 OUT' : '8 IN 8 OUT';
+    items.push({
+      category: 'BOS - Protection & Switchgear',
+      description: `DC Combiner Box (DCDB) ${dcdbDesc} with IP65 Polycarbonate Enclosure, 1000V DC Fuses, Isolator & Type II SPD`,
+      make: 'Elmex / Hensel / Havells',
+      unit: 'Nos',
+      quantity: invCount,
+      unitWeightKg: 3.5,
+      totalWeightKg: round(invCount * 3.5),
+      notes: 'Compliant with IEC 61439-2 / IS 16242. Includes string overcurrent protection and surge arrestors.'
+    });
+
+    // AC Distribution Box
+    const acdbRating = systemKw <= 5 ? '32A' : systemKw <= 15 ? '63A' : systemKw <= 30 ? '100A' : systemKw <= 60 ? '160A' : '250A';
+    items.push({
+      category: 'BOS - Protection & Switchgear',
+      description: `AC Distribution Box (ACDB) ${acdbRating} (${invSpecs.phase}-Phase) with IP65 Enclosure, Type II SPD, MCB/MCCB & Indication Lamps`,
+      make: 'Havells / Schneider / ABB / Siemens',
+      unit: 'Nos',
+      quantity: invCount,
+      unitWeightKg: 5.0,
+      totalWeightKg: round(invCount * 5.0),
+      notes: 'Compliant with IS 732 / IEC 60947. Provides AC grid isolation and over-voltage surge protection.'
+    });
+
+    // Individual SLD protection switchgear devices
+    if (sldConfig.protectionDevices) {
+      for (const dev of sldConfig.protectionDevices) {
+        items.push({
+          category: 'BOS - Protection & Switchgear',
+          description: `${dev.type} Switchgear — ${dev.location} (${dev.rating})`,
+          make: 'Havells / Schneider / ABB / L&T',
+          unit: 'Nos',
+          quantity: dev.quantity || 1,
+          unitWeightKg: dev.type === 'MCCB' ? 1.5 : 0.3,
+          totalWeightKg: round((dev.quantity || 1) * (dev.type === 'MCCB' ? 1.5 : 0.3)),
+          notes: `Standard compliance: ${dev.standard || 'IS / IEC'}`
+        });
+      }
+    }
+
+    // ─── 5. BOS — AC Wiring ────────────────────────────────────────────────────
+    if (sldConfig.acCables) {
+      for (const acCable of sldConfig.acCables) {
+        const len = acCable.location.includes('Inverter to') ? invCount * 6 : 35;
+        const isArmoured = acCable.cableSize.toLowerCase().includes('armoured') || systemKw > 10;
+        const unitWt = acCable.cableSize.includes('25') ? 0.65 : acCable.cableSize.includes('16') ? 0.45 : acCable.cableSize.includes('10') ? 0.30 : 0.20;
+        items.push({
+          category: 'BOS - AC Wiring',
+          description: `AC Power Cable ${acCable.cableSize} (${acCable.type}${isArmoured ? ', Armoured XLPE' : ''}) — ${acCable.location}`,
+          make: 'Polycab / Havells / Finolex / KEI',
+          unit: 'mtr',
+          quantity: len,
+          unitWeightKg: unitWt,
+          totalWeightKg: round(len * unitWt),
+          notes: `Sized for max voltage drop < ${acCable.voltageDrop || 1}% per IS 8130 / IEC 60228.`
+        });
+      }
+    }
+
+    // ─── 6. Earthing & Lightning Protection ────────────────────────────────────
+    const earthSpec = sldConfig.earthingSystem || { earthPitCount: systemKw > 10 ? 3 : 2, earthingResistance: '< 5Ω', earthingConductor: '25x3 mm GI Strip' };
+    const pitCount = Math.max(earthSpec.earthPitCount || 2, systemKw > 15 ? 3 : 2);
+
+    items.push({
+      category: 'Earthing & Lightning Protection',
+      description: 'Maintenance-Free Chemical Earthing Pit Kit (with Heavy Duty Inspection Chamber & Earth Enhancement Compound)',
+      make: 'Jamna / Erico / Standard',
+      unit: 'Set',
+      quantity: pitCount,
+      unitWeightKg: 25.0,
+      totalWeightKg: round(pitCount * 25.0),
+      notes: `Target earthing resistance: ${earthSpec.earthingResistance || '< 5Ω'} per IS 3043. Separate pits for DC structure, AC neutral, and LA.`
+    });
+
+    items.push({
+      category: 'Earthing & Lightning Protection',
+      description: 'Copper Bonded Steel Earth Rod (3000 mm length, 17.2 mm dia, 250 µm copper molecular bonding)',
+      make: 'Jamna / Standard / Erico',
+      unit: 'Nos',
+      quantity: pitCount,
+      unitWeightKg: 5.5,
+      totalWeightKg: round(pitCount * 5.5),
+      notes: 'IS 3043 compliant high-conductivity corrosion resistant earth electrode.'
+    });
+
+    const stripLen = round((invCount * 15) + (store.subArrays.length * 25) + 40);
+    const stripDesc = systemKw > 10 ? 'Hot Dip Galvanized GI Earthing Strip (25x3 mm / 25x6 mm per IS 2629)' : 'Copper / GI Earthing Conductor (10 mm² / 16 mm² Green PVC Insulated per IS 732)';
+    const stripWt = systemKw > 10 ? 0.58 : 0.15;
+    items.push({
+      category: 'Earthing & Lightning Protection',
+      description: stripDesc,
+      make: 'Standard GI / Polycab Cu',
+      unit: 'mtr',
+      quantity: stripLen,
+      unitWeightKg: stripWt,
+      totalWeightKg: round(stripLen * stripWt),
+      notes: 'Provides continuous earth grid bonding module frames, mounting tables, inverter enclosure, and switchgear to earth pits per IS 3043.'
+    });
+
+    const laCount = Math.max(1, Math.ceil(systemKw / 50));
+    items.push({
+      category: 'Earthing & Lightning Protection',
+      description: 'Lightning Arrestor (Conventional 5-Spike / ESE Type with 3m GI Mast, Insulated Base & Guy Wires)',
+      make: 'LPI / Jamna / Erico',
+      unit: 'Set',
+      quantity: laCount,
+      unitWeightKg: 12.0,
+      totalWeightKg: round(laCount * 12.0),
+      notes: 'Provides 45° conical / ESE dome protection zone across solar rooftop array per IS 2309.'
+    });
+
+    const thimbleCount = round(pitCount * 6 + invCount * 8 + 12);
+    items.push({
+      category: 'Earthing & Lightning Protection',
+      description: 'Heavy Duty Copper / Bi-metallic Lugs & Thimbles (Ring, Pin & Tubular types, assorted sizes 4 mm² to 35 mm²)',
+      make: 'Dowells / Jainson / 3M',
+      unit: 'Set',
+      quantity: thimbleCount,
+      unitWeightKg: 0.05,
+      totalWeightKg: round(thimbleCount * 0.05),
+      notes: 'For low-resistance crimped terminations at earth electrodes, DCDB, ACDB, and inverters per IS 8309.'
+    });
+  }
+
+  // ─── 7. Mounting Structure (Aggregated from Subarrays) ───────────────────────
+  const structMap = new Map<string, BOMItem>();
+  for (const sa of store.subArrays) {
+    const siteLat = (store.locationData?.lat ?? store.projectOrigin?.lat ?? store.latitude) || 28.6;
+    const siteLng = (store.locationData?.lng ?? store.projectOrigin?.lng) || 77.2;
+    const config = resolveMountingConfig(sa, { lat: siteLat, lng: siteLng });
+    const draft = generateStructure({
+      subArray: sa,
+      moduleSpec: MODULE_DATABASE.find((m: any) => m.id === sa.moduleSpecId) || primaryModuleSpec,
+      pxPerMeter: store.pxPerMeter || 25,
+      baseElevationM: store.roofs.find((r: any) => r.id === sa.roofId)?.baseHeight || 3,
+      siteLat,
+      siteLng,
+    });
+    const subBom = generateBOM(draft, sa, config);
+
+    for (const item of subBom) {
+      const key = `${item.category}|${item.description}`;
+      if (!structMap.has(key)) {
+        structMap.set(key, { ...item, make: 'Standard Structural / OEM' });
+      } else {
+        const prev = structMap.get(key)!;
+        prev.quantity = round(prev.quantity + item.quantity);
+        if (prev.totalWeightKg !== undefined && item.totalWeightKg !== undefined) {
+          prev.totalWeightKg = round(prev.totalWeightKg + item.totalWeightKg);
+        }
+      }
+    }
+  }
+
+  for (const item of structMap.values()) {
+    // Label structure categories nicely
+    let catLabel = item.category as string;
+    if (item.category === 'structural') catLabel = 'Mounting Structure - Structural Members';
+    else if (item.category === 'rails') catLabel = 'Mounting Structure - Aluminum/Steel Rails';
+    else if (item.category === 'fasteners') catLabel = 'Mounting Structure - Fasteners & Clamps';
+    else if (item.category === 'foundation') catLabel = 'Mounting Structure - Foundations & Ballast';
+
+    items.push({
+      ...item,
+      category: catLabel,
+      make: item.make || 'Standard Structural / OEM'
+    });
+  }
+
+  // ─── 8. Balance of System — Conduits, Trays & Safety Gear ────────────────────
+  if (systemKw > 0) {
+    const conduitLen = round(totalDcWireMeters * 0.35 + 20);
+    items.push({
+      category: 'Safety & Consumables',
+      description: 'UPVC Rigid Conduit Pipe (20mm / 25mm Heavy Duty, UV Stabilized per IS 9537 Part 3)',
+      make: 'Precision / AKG / Finolex',
+      unit: 'mtr',
+      quantity: conduitLen,
+      unitWeightKg: 0.18,
+      totalWeightKg: round(conduitLen * 0.18),
+      notes: 'For weatherproof routing of DC string cables across roof parapets and surface walls.'
+    });
+
+    const trayLen = round(store.subArrays.length * 12 + 10);
+    items.push({
+      category: 'Safety & Consumables',
+      description: 'Hot Dip Galvanized / UPVC Perforated Cable Tray (100x50x1.5 mm with Snap-on Cover)',
+      make: 'Standard GI / Legrand / OBO',
+      unit: 'mtr',
+      quantity: trayLen,
+      unitWeightKg: 1.8,
+      totalWeightKg: round(trayLen * 1.8),
+      notes: 'For organized home-run cable routing across long rooftop spans per IS 2629.'
+    });
+
+    const flexLen = round(store.subArrays.length * 6 + 10);
+    items.push({
+      category: 'Safety & Consumables',
+      description: 'Flexible Polyamide Corrugated Conduit (20mm / 25mm UV Resistant with Glands)',
+      make: 'Precision / Hensel / OBO',
+      unit: 'mtr',
+      quantity: flexLen,
+      unitWeightKg: 0.12,
+      totalWeightKg: round(flexLen * 0.12),
+      notes: 'For flexible cable transition from tracking/fixed array tables into rigid cable trays.'
+    });
+
+    const tieCount = round(totalModules * 2 + 50);
+    items.push({
+      category: 'Safety & Consumables',
+      description: 'UV Stabilized Weather Resistant Cable Ties & SS 316 Metal Zip Ties (300x4.8 mm)',
+      make: 'HellermannTyton / 3M / Standard',
+      unit: 'pcs',
+      quantity: tieCount,
+      unitWeightKg: 0.003,
+      totalWeightKg: round(tieCount * 0.003),
+      notes: 'For dressing string wires cleanly along mounting structure rails without sagging.'
+    });
+
+    const hwCount = round(totalModules * 2 + 100);
+    items.push({
+      category: 'Safety & Consumables',
+      description: 'Hardware Consumables Kit (SS 304 Screws, Gitti, Rawl Plugs, Sealing Silicon & PVC Insulation Tapes)',
+      make: 'Standard SS304 / Pidilite / 3M',
+      unit: 'Lot',
+      quantity: 1,
+      unitWeightKg: round(hwCount * 0.01),
+      totalWeightKg: round(hwCount * 0.01),
+      notes: 'Assorted hardware and IP65 weatherproof silicone sealants for roof penetrations and cable saddles.'
+    });
+
+    const invCount = store.inverters?.length || 1;
+    items.push({
+      category: 'Safety & Consumables',
+      description: 'Danger & Warning Signage Boards (230V AC / 415V AC / 1000V DC Solar Array per IS 2551 & CEA rules)',
+      make: 'Standard Acrylic / ACP',
+      unit: 'Nos',
+      quantity: invCount + 3,
+      unitWeightKg: 0.3,
+      totalWeightKg: round((invCount + 3) * 0.3),
+      notes: 'Mandatory safety signage placed at ACDB, DCDB, inverter stations, and roof entry points.'
+    });
+
+    items.push({
+      category: 'Safety & Consumables',
+      description: 'Lockout / Tagout (LOTO) Electrical Safety Kit (with Padlocks, Hasps & Warning Tags)',
+      make: 'Standard Safety',
+      unit: 'Set',
+      quantity: 1,
+      unitWeightKg: 1.2,
+      totalWeightKg: 1.2,
+      notes: 'Essential O&M safety kit for isolating solar plant switchgear during maintenance.'
+    });
+
+    const feCount = Math.max(1, Math.ceil(systemKw / 50));
+    items.push({
+      category: 'Safety & Consumables',
+      description: 'Fire Extinguisher — CO2 Type (4.5 kg capacity with Wall Bracket & Discharge Horn per IS 2878)',
+      make: 'Ceasefire / Safex / Minimax',
+      unit: 'Nos',
+      quantity: feCount,
+      unitWeightKg: 12.5,
+      totalWeightKg: round(feCount * 12.5),
+      notes: 'Class C/E electrical fire suppression unit located adjacent to inverter & distribution panels.'
+    });
+  }
+
+  return items;
+}

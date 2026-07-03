@@ -110,13 +110,14 @@ export const DEFAULT_MOUNTING_CONFIGS: Record<MountingStructureType, Partial<Mou
 // ─── BOM ─────────────────────────────────────────────────────────────────────
 
 export interface BOMItem {
-  category: 'structural' | 'rails' | 'fasteners' | 'foundation' | 'electrical';
+  category: 'structural' | 'rails' | 'fasteners' | 'foundation' | 'electrical' | string;
   description: string;
-  unit: 'kg' | 'm' | 'pcs' | 'm²' | 'm³';
+  unit: 'kg' | 'm' | 'pcs' | 'm²' | 'm³' | string;
   quantity: number;
   unitWeightKg?: number;
   totalWeightKg?: number;
   notes?: string;
+  make?: string;
 }
 
 // ─── Structural Member Descriptor (output of MountingStructureEngine) ────────

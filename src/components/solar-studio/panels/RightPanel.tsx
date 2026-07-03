@@ -27,6 +27,7 @@ import { calculateWireSize } from '../engine/WireSizeCalc';
 import { calculateStringWireLength3D } from '../engine/WireRoutingEngine';
 import { generateStructure, resolveMountingConfig, generateBOM } from '../engine/MountingStructureEngine';
 import { DEFAULT_COMPONENT_CONFIG, C_CHANNEL_PRESETS, HAT_CHANNEL_PRESETS, SHS_PRESETS, CHS_PRESETS, L_ANGLE_PRESETS } from '../engine/StandardPresets';
+import { generateUnifiedProjectBOM } from '../engine/UnifiedBOMEngine';
 import type { ProfileConfig, ConfigSource, StructuralProfileType } from '../store/types';
 
 import SunPathPanel from './SunPathPanel';
@@ -1438,139 +1439,30 @@ function csvEscape(value: string): string {
 
 function exportGlobalBOMCsv(store: any) {
   try {
-  const allBOMs = store.subArrays.map((sa: any) => {
-    const siteLat = store.locationData?.lat ?? store.projectOrigin?.lat ?? store.latitude;
-    const siteLng = store.locationData?.lng ?? store.projectOrigin?.lng;
-    const config = resolveMountingConfig(sa, { lat: siteLat, lng: siteLng });
-    const draft = generateStructure({
-      subArray: sa,
-      moduleSpec: MODULE_DATABASE.find(m => m.id === sa.moduleSpecId)!,
-      pxPerMeter: store.pxPerMeter,
-      baseElevationM: store.roofs.find((r: any) => r.id === sa.roofId)?.baseHeight || 3,
-      siteLat,
-      siteLng,
-    });
-    return generateBOM(draft, sa, config);
-  });
-  
-  // Aggregate
-  const aggregated: Record<string, any> = {};
-  for (const bom of allBOMs) {
-    for (const item of bom) {
-      const key = item.category + '|' + item.description;
-      if (!aggregated[key]) aggregated[key] = { ...item };
-      else {
-        aggregated[key].quantity += item.quantity;
-        if (aggregated[key].totalWeightKg && item.totalWeightKg) {
-          aggregated[key].totalWeightKg += item.totalWeightKg;
-        }
-      }
-    }
-  }
-  
-  const mergedBom = Object.values(aggregated);
+    const mergedBom = generateUnifiedProjectBOM(store);
 
-  // ---- PROJECT LEVEL BOS CALCULATION ----
-  const totalModules = store.subArrays.reduce((s: number, sa: any) => s + sa.modules.length, 0);
-  let kw = 0;
-  for (const sa of store.subArrays) {
-    const spec = MODULE_DATABASE.find(m => m.id === sa.moduleSpecId);
-    if (spec) kw += sa.modules.length * spec.wattage / 1000;
-  }
-  
-  if (kw > 0) {
-    // Determine Phase
-    let isTriple = false;
-    if (store.inverters && store.inverters.length > 0) {
-       for (const inv of store.inverters) {
-          const spec = INVERTER_DATABASE.find((s: any) => s.id === inv.inverterSpecId);
-          if (spec && (spec.phase === '3-Phase' || spec.phase === 'TRIPLE' || String(spec.phase).includes('3'))) {
-              isTriple = true;
-          }
-       }
-    } else {
-       isTriple = kw > 7;
-    }
-    const phase = isTriple ? 'TRIPLE' : 'SINGLE';
-
-    const dcdbDesc = kw <= 6 ? '1 IN 1 OUT' : kw <= 12 ? '2 IN 2 OUT' : kw <= 18 ? '3 IN 3 OUT' : kw <= 20 ? '4 IN 4 OUT' : 'AS PER DESIGN';
-    const acdbRating = kw <= 5 ? '32A' : '63A';
-    const mcbAmp = kw <= 5 ? '32A' : kw <= 15 ? '63A' : kw <= 20 ? '100A' : 'AS PER DESIGN';
-    
-    let acMainSize = '';
-    if (phase === 'SINGLE') {
-      acMainSize = kw <= 3 ? '6 sq mm Armoured' : kw <= 6 ? '10 sq mm Armoured' : kw <= 10 ? '16 sq mm Armoured' : '16 sq mm Armoured';
-    } else {
-      acMainSize = kw <= 10 ? '6 sq mm' : kw <= 20 ? '10 sq mm' : 'AS PER DESIGN';
-    }
-
-    let acInvToAcdb = '';
-    if (phase === 'SINGLE') {
-      acInvToAcdb = kw <= 10 ? '2 CORE 6 SQ MM' : '2 CORE 10 SQ MM';
-    } else {
-      acInvToAcdb = kw <= 10 ? '4 CORE 4 SQ MM' : '4 CORE 6 SQ MM';
-    }
-    
-    const tapeDesc = phase === 'TRIPLE' ? 'RED, BLUE, BLACK, YELLOW' : 'RED, BLUE, GREEN';
-    
-    const pushBos = (cat: string, desc: string, make: string, qty: number, unit: string) => {
-      mergedBom.push({ category: cat, description: desc, make, quantity: qty, unit, unitWeightKg: 0, totalWeightKg: 0, notes: make });
-    };
-
-    pushBos('BOS - Electrical', `DCDB ${dcdbDesc}`, 'ELMEX/HAVELLS', 1, 'Nos');
-    pushBos('BOS - Electrical', `ACDB ${acdbRating}`, 'HAVELLS', 1, 'Nos');
-    pushBos('BOS - Electrical', `MCB ${mcbAmp}`, 'HAVELLS', 1, 'Nos');
-    pushBos('BOS - Electrical', `ELCB ${mcbAmp}`, 'HAVELLS', 1, 'Nos');
-    pushBos('BOS - Electrical', `AC wire ${acMainSize}`, 'Polycab', 35, 'mtr');
-    pushBos('BOS - Electrical', `AC wire Inverter to ACDB ${acInvToAcdb}`, 'Polycab', 2, 'mtr');
-    
-    pushBos('Safety', 'Loto Box', '', 1, 'Nos');
-    pushBos('Safety', 'Danger Plate 230V', '', 1, 'Nos');
-    pushBos('Safety', 'Fire Cylinder Co2 1 KG', '', 1, 'Nos');
-    
-    pushBos('Connectors', 'Copper Thimble (ACDB) Pin 6mmsq', '', 12, 'Nos');
-    pushBos('Connectors', 'Copper Thimble (Earthing/Inv) Ring 6mmsq', '', 6, 'Nos');
-    pushBos('Connectors', 'Copper Thimble (LA) Ring 16mmsq', '', 2, 'Nos');
-    
-    pushBos('Earthing', 'Earthing Pit Cover STANDARD', '', 3, 'Nos');
-    pushBos('Earthing', `Earthing Rod/Plate ${kw <= 10 ? '1 MTR' : '2 MTR'} COPPER`, '', 3, 'Nos');
-    pushBos('Earthing', 'Earthing Chemical BAG', '', kw <= 10 ? 1 : 2, 'BAG');
-    pushBos('Earthing', 'LA 1 MTR', '', 1, 'Nos');
-    pushBos('Earthing', 'LA Fastner M6', 'MS', 4, 'Nos');
-    
-    pushBos('Consumables', 'Screw 1.5 INCH', '', 100, 'Nos');
-    pushBos('Consumables', 'Gitti 1.5 INCH', '', 2, 'Pkt');
-    pushBos('Consumables', `Wire PVC Tape ${tapeDesc}`, '', 3, 'Nos');
-    pushBos('Consumables', 'UPVC Pipe 20mm', '', 0.5, 'Lot');
-    pushBos('Consumables', 'UPVC Cable Tray 50*25', '', 1.5, 'Mtr');
-    pushBos('Consumables', 'UPVC Shedal 20mm', '', 1, 'Pkt');
-    pushBos('Consumables', 'GI Shedal 20mm', '', 40, 'Nos');
-    pushBos('Consumables', 'UPVC Tee Band 20mm', '', 3, 'Nos');
-    pushBos('Consumables', 'UPVC Elbow 20mm', '', 6, 'Nos');
-    pushBos('Consumables', 'Flexible Pipe 20mm', '', 5, 'Mtr');
-  }
-
-  const header = ['Category', 'Description', 'Unit', 'Quantity', 'Unit Weight Kg', 'Total Weight Kg', 'Notes'];
-  const rows = mergedBom.map(item => [
-    item.category,
-    item.description,
-    item.unit,
-    String(item.quantity.toFixed(1)),
-    item.unitWeightKg?.toString() || '',
-    item.totalWeightKg?.toString() || '',
-    item.notes || '',
-  ]);
-  const csv = [header, ...rows].map(row => row.map(csvEscape).join(',')).join('\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `bom-global-project.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
+    const header = ['Category', 'Description', 'Make / Brand', 'Unit', 'Quantity', 'Unit Weight Kg', 'Total Weight Kg', 'Engineering Notes'];
+    const rows = mergedBom.map(item => [
+      item.category,
+      item.description,
+      item.make || '',
+      item.unit,
+      typeof item.quantity === 'number' ? String(item.quantity.toFixed(1)) : String(item.quantity),
+      item.unitWeightKg?.toString() || '',
+      item.totalWeightKg?.toString() || '',
+      item.notes || '',
+    ]);
+    const csv = [header, ...rows].map(row => row.map(csvEscape).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `bom-global-project.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
   } catch(e: any) {
-     alert("Error generating CSV: " + e.message + "\n" + e.stack);
-     console.error(e);
+    alert("Error generating CSV: " + e.message + "\n" + e.stack);
+    console.error(e);
   }
 }
 

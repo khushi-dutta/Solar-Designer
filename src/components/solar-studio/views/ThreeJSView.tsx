@@ -1104,7 +1104,35 @@ function Roof3D({ roof, pxPerMeter, hour, getIrradianceColor }: { roof: any; pxP
             return (
               <group key={`parapet-${i}`} position={[mid.x, midY, mid.z]} rotation={euler}>
                 {/* Main Wall */}
-                <mesh position={[0, parapetHeight / 2, 0]} castShadow receiveShadow>
+                <mesh position={[0, parapetHeight / 2, 0]} castShadow receiveShadow
+                  onClick={(e) => {
+                    if (store.activeTool === 'component_inverter' && e.point) {
+                      e.stopPropagation();
+                      const projType = store.projectConfig?.type;
+                      const defaultSpec =
+                        INVERTER_DATABASE.find((i: any) => i.id === store.projectConfig?.defaultInverterId) ||
+                        INVERTER_DATABASE.find((i: any) => matchesProjectType(i, projType)) ||
+                        INVERTER_DATABASE[0];
+                      const mount = computeWallMount(roof, e.point, store.pxPerMeter);
+                      if (mount) {
+                        store.addInverter({
+                          id: crypto.randomUUID(),
+                          inverterSpecId: defaultSpec.id,
+                          x: mount.x,
+                          y: mount.y,
+                          elevation: mount.elevation,
+                          rotation: mount.rotation,
+                          mountType: 'wall',
+                          roofId: roof.id,
+                          wallIndex: mount.wallIndex,
+                          quantity: 1,
+                          strings: [],
+                        });
+                        store.setActiveTool('select');
+                      }
+                    }
+                  }}
+                >
                   <boxGeometry args={[len3d + parapetThickness, parapetHeight, parapetThickness]} />
                   <meshStandardMaterial color="#f1f5f9" roughness={0.9} />
                 </mesh>
@@ -3314,9 +3342,59 @@ function InverterSurfaceWrapper({ inv, store, controlsRef }: { inv: any; store: 
               if (controlsRef.current) controlsRef.current.enabled = true;
               
               if (dragPos) {
+                 // Check if the drag ended near a wall — snap to it if so.
+                 const world = new THREE.Vector3(dragPos.x, surfaceHeight, dragPos.z);
+                 let bestWallMount: any = null;
+                 let bestDist = Infinity;
+                 for (const roof of store.roofs) {
+                   if (!roof.vertices || roof.vertices.length < 2) continue;
+                   const verts = roof.vertices.map((v: any) => ({
+                     x: v.x / pxPerMeter, y: v.y / pxPerMeter
+                   }));
+                   const pt = { x: dragPos.x, y: dragPos.z };
+                   for (let i = 0; i < verts.length; i++) {
+                     const a = verts[i];
+                     const b = verts[(i + 1) % verts.length];
+                     const dx = b.x - a.x, dy = b.y - a.y;
+                     const len = Math.sqrt(dx*dx + dy*dy);
+                     if (len < 1e-6) continue;
+                     const dirX = dx/len, dirY = dy/len;
+                     let t = ((pt.x - a.x) * dirX + (pt.y - a.y) * dirY) / len;
+                     t = Math.max(0, Math.min(1, t));
+                     const projX = a.x + dirX * t * len;
+                     const projY = a.y + dirY * t * len;
+                     const dist = Math.sqrt((projX - pt.x)**2 + (projY - pt.y)**2);
+                     if (dist < bestDist) {
+                       bestDist = dist;
+                       bestWallMount = { roof, dist };
+                     }
+                   }
+                 }
+
+                 if (bestWallMount && bestDist < 1.5) {
+                   const mount = computeWallMount(bestWallMount.roof, world, pxPerMeter);
+                   if (mount) {
+                     store.updateInverter(inv.id, {
+                       x: mount.x,
+                       y: mount.y,
+                       elevation: mount.elevation,
+                       rotation: mount.rotation,
+                       mountType: 'wall',
+                       roofId: bestWallMount.roof.id,
+                       wallIndex: mount.wallIndex,
+                     });
+                     setDragPos(null);
+                     return;
+                   }
+                 }
+
+                 // No wall nearby — place as surface and clear any stale wall state.
                  store.updateInverter(inv.id, {
                     x: dragPos.x * pxPerMeter,
-                    y: dragPos.z * pxPerMeter
+                    y: dragPos.z * pxPerMeter,
+                    mountType: undefined,
+                    roofId: undefined,
+                    wallIndex: undefined,
                  });
                  setDragPos(null);
               }

@@ -1,7 +1,10 @@
 // =============================================================================
-// SLD View — Professional Landscape Single-Line Diagram (SVG)
-// Engineering-drawing style with title block, legends, summary, revision table
-// and a left→right equipment flow (Array → DCDB → Inverter → ACDB → Meter → Grid)
+// SLD View — CAD-style Landscape Single-Line Diagram (SVG)
+// Modelled on a professional AutoCAD SLD sheet: real equipment photographs
+// (DCDB / inverter / ACDB / meters / lightning arrestor), realistic PV module
+// tables with circled string numbers, thin colour-coded cable runs with size
+// tags, earthing runs, and a full title strip (key plan, notes, legends,
+// summary, approval status, revision table, project / client / vendor block).
 // All ratings/materials are computed from the live design store per
 // CEA 2013 / IEC 62446 / IS 732 / IS 3043 / IEC 60269-6 conventions.
 // =============================================================================
@@ -9,6 +12,15 @@
 import { useMemo } from 'react';
 import { useDesignStore, MODULE_DATABASE, INVERTER_DATABASE } from '../store/designStore';
 import type { ModuleSpec, InverterSpec, DesignInverter } from '../store/types';
+import {
+  lightningArrestorPhoto,
+  dcdbPhoto,
+  inverterPhoto,
+  solarMeterPhoto,
+  lotoBoxPhoto,
+  netMeterPhoto,
+  acdbPhoto,
+} from './sldPhotoAssets';
 
 // ─── Engineering helpers ─────────────────────────────────────────────────────
 
@@ -26,30 +38,30 @@ function standardBreaker(amps: number): number {
 
 /** DC solar-cable size from continuous current (1.25× Isc), EN 50618. */
 function selectDcCable(designCurrentA: number): string {
-  if (designCurrentA <= 30) return '4 sq.mm';
-  if (designCurrentA <= 41) return '6 sq.mm';
-  if (designCurrentA <= 57) return '10 sq.mm';
-  if (designCurrentA <= 76) return '16 sq.mm';
-  if (designCurrentA <= 101) return '25 sq.mm';
-  if (designCurrentA <= 125) return '35 sq.mm';
-  return '50 sq.mm';
+  if (designCurrentA <= 30) return '4 SQMM';
+  if (designCurrentA <= 41) return '6 SQMM';
+  if (designCurrentA <= 57) return '10 SQMM';
+  if (designCurrentA <= 76) return '16 SQMM';
+  if (designCurrentA <= 101) return '25 SQMM';
+  if (designCurrentA <= 125) return '35 SQMM';
+  return '50 SQMM';
 }
 
 /** AC cable (Cu small / Al armoured large) sized on nominal current. */
 function selectAcCable(nominalCurrentA: number, phase: string): { cores: string; size: string; material: string } {
-  const cores = phase.includes('Three') ? '4 Core' : '3 Core';
+  const cores = phase.includes('Three') ? '4 CORE' : '3 CORE';
   // Cu for small loads, switch to aluminium armoured for larger feeders.
-  if (nominalCurrentA <= 20) return { cores, size: '4 sq.mm', material: 'Cu' };
-  if (nominalCurrentA <= 30) return { cores, size: '6 sq.mm', material: 'Cu' };
-  if (nominalCurrentA <= 42) return { cores, size: '10 sq.mm', material: 'Cu' };
-  if (nominalCurrentA <= 60) return { cores, size: '16 sq.mm', material: 'Cu' };
-  if (nominalCurrentA <= 80) return { cores, size: '25 sq.mm', material: 'Al Armoured' };
-  if (nominalCurrentA <= 105) return { cores, size: '35 sq.mm', material: 'Al Armoured' };
-  if (nominalCurrentA <= 135) return { cores, size: '50 sq.mm', material: 'Al Armoured' };
-  if (nominalCurrentA <= 165) return { cores, size: '70 sq.mm', material: 'Al Armoured' };
-  if (nominalCurrentA <= 200) return { cores, size: '95 sq.mm', material: 'Al Armoured' };
-  if (nominalCurrentA <= 230) return { cores, size: '120 sq.mm', material: 'Al Armoured' };
-  return { cores, size: '185 sq.mm', material: 'Al Armoured' };
+  if (nominalCurrentA <= 20) return { cores, size: '4 SQMM', material: 'CU' };
+  if (nominalCurrentA <= 30) return { cores, size: '6 SQMM', material: 'CU' };
+  if (nominalCurrentA <= 42) return { cores, size: '10 SQMM', material: 'CU' };
+  if (nominalCurrentA <= 60) return { cores, size: '16 SQMM', material: 'CU' };
+  if (nominalCurrentA <= 80) return { cores, size: '25 SQMM', material: 'AL ARMOURED' };
+  if (nominalCurrentA <= 105) return { cores, size: '35 SQMM', material: 'AL ARMOURED' };
+  if (nominalCurrentA <= 135) return { cores, size: '50 SQMM', material: 'AL ARMOURED' };
+  if (nominalCurrentA <= 165) return { cores, size: '70 SQMM', material: 'AL ARMOURED' };
+  if (nominalCurrentA <= 200) return { cores, size: '95 SQMM', material: 'AL ARMOURED' };
+  if (nominalCurrentA <= 230) return { cores, size: '120 SQMM', material: 'AL ARMOURED' };
+  return { cores, size: '185 SQMM', material: 'AL ARMOURED' };
 }
 
 interface InverterCalc {
@@ -76,12 +88,34 @@ interface InverterCalc {
   acCable: { cores: string; size: string; material: string };
 }
 
+/** One displayed array group: the module count of each of its strings. */
+interface ArrayGroup {
+  stringSizes: number[];
+  stringStart: number;      // 1-based number of its first string
+}
+
+interface SldData {
+  calcs: InverterCalc[];
+  systemKwp: number;
+  totalModules: number;
+  totalStrings: number;
+  totalInverterKw: number;
+  isThree: boolean;
+  laRequired: boolean;
+  earthPits: number;
+  primary: InverterCalc;
+  tiltText: string;
+  orientText: string;
+  tableText: string;
+  arrays: ArrayGroup[];
+}
+
 // =============================================================================
 
 export default function SLDView() {
   const store = useDesignStore();
 
-  const data = useMemo(() => {
+  const data = useMemo<SldData | null>(() => {
     const inverters = store.inverters.filter(i => i.strings.length > 0);
     if (inverters.length === 0) return null;
 
@@ -164,10 +198,27 @@ export default function SLDView() {
     const tiltText = tilts.length ? `${tilts.join(' / ')}°` : '—';
     const orientText =
       orientations.length > 1 ? 'MIX' : (orientations[0] || '—').toString().toUpperCase();
+    const firstSa = store.subArrays[0];
+    const tableText = firstSa
+      ? `TABLE ${firstSa.tableCols}C x ${firstSa.tableRows}R`
+      : 'TABLE —';
+
+    // Split the primary inverter's strings into two displayed array groups
+    // (matching the reference sheet layout). One group when only one string.
+    const sizes = primary.inv.strings.map(s => s.moduleIds.length);
+    const half = Math.ceil(sizes.length / 2);
+    const arrays: ArrayGroup[] =
+      sizes.length > 1
+        ? [
+            { stringSizes: sizes.slice(0, half), stringStart: 1 },
+            { stringSizes: sizes.slice(half), stringStart: half + 1 },
+          ]
+        : [{ stringSizes: sizes, stringStart: 1 }];
 
     return {
       calcs, systemKwp, totalModules, totalStrings, totalInverterKw,
       isThree, laRequired, earthPits, primary, tiltText, orientText,
+      tableText, arrays,
     };
   }, [store.inverters, store.subArrays, store.projectConfig]);
 
@@ -205,12 +256,14 @@ export default function SLDView() {
           preserveAspectRatio="xMidYMid meet"
           style={{ background: 'white', display: 'block', minHeight: '100%' }}
           xmlns="http://www.w3.org/2000/svg"
+          xmlnsXlink="http://www.w3.org/1999/xlink"
           fontFamily="Arial, Helvetica, sans-serif"
         >
           <SldDefs />
           <DrawingFrame />
           <MainDiagram data={data} />
-          <TitleBlock data={data} projectName={store.projectName} />
+          <TitleStrip data={data} projectName={store.projectName} />
+          <BottomTitleBar data={data} />
         </svg>
       )}
     </div>
@@ -218,68 +271,32 @@ export default function SLDView() {
 }
 
 // =============================================================================
-// SVG symbol library (IEC 60617 style)
+// Shared defs — PV cell pattern, earth symbol, hatches
 // =============================================================================
 
 function SldDefs() {
   return (
     <defs>
-      {/* PV module */}
-      <g id="sym-pv">
-        <rect x="-14" y="-10" width="28" height="20" fill="#1e3a8a" stroke="#0f172a" strokeWidth="1" />
-        <line x1="-14" y1="-3.3" x2="14" y2="-3.3" stroke="#3b82f6" strokeWidth="0.6" />
-        <line x1="-14" y1="3.3" x2="14" y2="3.3" stroke="#3b82f6" strokeWidth="0.6" />
-        <line x1="-4.6" y1="-10" x2="-4.6" y2="10" stroke="#3b82f6" strokeWidth="0.6" />
-        <line x1="4.6" y1="-10" x2="4.6" y2="10" stroke="#3b82f6" strokeWidth="0.6" />
-      </g>
-
-      {/* Fuse (IEC rectangle) */}
-      <g id="sym-fuse">
-        <rect x="-6" y="-12" width="12" height="24" fill="white" stroke="#111" strokeWidth="1.4" />
-        <line x1="0" y1="-12" x2="0" y2="12" stroke="#111" strokeWidth="1.4" />
-      </g>
-
-      {/* Circuit breaker (MCB/MCCB) */}
-      <g id="sym-breaker">
-        <line x1="0" y1="-14" x2="0" y2="-7" stroke="#111" strokeWidth="1.6" />
-        <line x1="0" y1="7" x2="0" y2="14" stroke="#111" strokeWidth="1.6" />
-        <circle cx="0" cy="-7" r="2" fill="#111" />
-        <line x1="0" y1="-7" x2="8" y2="6" stroke="#111" strokeWidth="1.6" />
-        <path d="M -5 -2 L 0 -7 L 0 -1" fill="none" stroke="#111" strokeWidth="1.4" />
-      </g>
-
-      {/* Isolator / disconnect switch */}
-      <g id="sym-isolator">
-        <circle cx="0" cy="-9" r="2.2" fill="#111" />
-        <circle cx="0" cy="9" r="2.2" fill="#111" />
-        <line x1="0" y1="-9" x2="8" y2="7" stroke="#111" strokeWidth="1.6" />
-      </g>
-
-      {/* Surge protection device (SPD) */}
-      <g id="sym-spd">
-        <rect x="-7" y="-12" width="14" height="24" fill="white" stroke="#111" strokeWidth="1.3" />
-        <path d="M -4 -7 L 2 -1 L -2 -1 L 4 7" fill="none" stroke="#dc2626" strokeWidth="1.4" />
-      </g>
-
-      {/* Energy meter */}
-      <g id="sym-meter">
-        <circle cx="0" cy="0" r="14" fill="white" stroke="#111" strokeWidth="1.5" />
-        <text x="0" y="4" textAnchor="middle" fontSize="10" fontWeight="bold" fill="#111">kWh</text>
-      </g>
+      {/* PV module cell texture */}
+      <pattern id="pv-cells" width="7" height="8" patternUnits="userSpaceOnUse">
+        <rect width="7" height="8" fill="#1e3d8f" />
+        <path d="M0 0 H7 M0 4 H7" stroke="#4f74d9" strokeWidth="0.55" />
+        <path d="M0 0 V8 M3.5 0 V8" stroke="#4f74d9" strokeWidth="0.55" />
+      </pattern>
 
       {/* Earth / ground */}
       <g id="sym-earth">
-        <line x1="0" y1="-8" x2="0" y2="0" stroke="#16a34a" strokeWidth="1.6" />
+        <line x1="0" y1="-9" x2="0" y2="0" stroke="#16a34a" strokeWidth="1.6" />
         <line x1="-9" y1="0" x2="9" y2="0" stroke="#16a34a" strokeWidth="1.8" />
         <line x1="-6" y1="3.5" x2="6" y2="3.5" stroke="#16a34a" strokeWidth="1.5" />
         <line x1="-3" y1="7" x2="3" y2="7" stroke="#16a34a" strokeWidth="1.3" />
       </g>
 
-      {/* Lightning arrestor */}
-      <g id="sym-la">
-        <line x1="0" y1="0" x2="0" y2="34" stroke="#92400e" strokeWidth="2.4" />
-        <path d="M 0 0 L -7 -10 M 0 0 L 0 -13 M 0 0 L 7 -10" stroke="#92400e" strokeWidth="2" fill="none" />
-        <path d="M -10 34 L 0 28 L 10 34 Z" fill="#92400e" />
+      {/* Earth pit — hatched circle with rod */}
+      <g id="sym-earthpit">
+        <circle cx="0" cy="0" r="16" fill="none" stroke="#16a34a" strokeWidth="1.6" />
+        <path d="M-11 -11 L11 11 M-14 -4 L4 14 M-4 -14 L14 4" stroke="#16a34a" strokeWidth="0.9" />
+        <line x1="0" y1="-30" x2="0" y2="-16" stroke="#16a34a" strokeWidth="1.6" />
       </g>
 
       <marker id="sld-arrow" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
@@ -297,727 +314,656 @@ function DrawingFrame() {
   return (
     <g>
       <rect x="0" y="0" width="2380" height="1684" fill="white" />
-      <rect x="14" y="14" width="2352" height="1656" fill="none" stroke="#111" strokeWidth="2" />
-      <rect x="24" y="24" width="2332" height="1636" fill="none" stroke="#111" strokeWidth="1" />
+      <rect x="14" y="14" width="2352" height="1656" fill="none" stroke="#111" strokeWidth="2.2" />
+      <rect x="22" y="22" width="2336" height="1640" fill="none" stroke="#111" strokeWidth="0.8" />
     </g>
   );
 }
 
-// =============================================================================
-// Main diagram — left→right power flow
-// =============================================================================
+// ─── Small primitives ────────────────────────────────────────────────────────
 
-interface SldData {
-  calcs: InverterCalc[];
-  systemKwp: number;
-  totalModules: number;
-  totalStrings: number;
-  totalInverterKw: number;
-  isThree: boolean;
-  laRequired: boolean;
-  earthPits: number;
-  primary: InverterCalc;
-  tiltText: string;
-  orientText: string;
-}
-
-function MainDiagram({ data }: { data: SldData }) {
-  const { calcs, primary, isThree, laRequired } = data;
-  const firstStrings = Math.max(1, Math.ceil(primary.totalStrings / 2));
-  const secondStrings = Math.max(1, primary.totalStrings - firstStrings);
-  const array1X = 120;
-  const array2X = 430;
-  const arrayY = 118;
-  const dcdbX = 820;
-  const invX = 1060;
-  const acdbX = 1325;
-  const equipY = 720;
-  const bottomY = 1110;
-  const netX = 560;
-  const ltX = 890;
-  const lotoX = 1240;
-  const solarMeterX = 1580;
-
-  return (
-    <g>
-      <text x={980} y={62} textAnchor="middle" fontSize="30" fontWeight="bold" fill="#0f172a">
-        SINGLE LINE DIAGRAM - ROOFTOP SOLAR POWER PLANT
-      </text>
-      <text x={980} y={88} textAnchor="middle" fontSize="14" fill="#475569">
-        {data.systemKwp.toFixed(2)} kWp - {data.totalModules} Modules - {data.totalStrings} Strings - {data.totalInverterKw} kW Inverter
-      </text>
-
-      <DenseArrayBlock calc={primary} index={0} x={array1X} y={arrayY} stringsShown={firstStrings} stringStart={1} />
-      <DenseArrayBlock calc={primary} index={1} x={array2X} y={arrayY} stringsShown={secondStrings} stringStart={firstStrings + 1} />
-
-      <g transform="translate(1120, 122)">
-        <rect x="0" y="0" width="380" height="92" fill="white" stroke="#22c55e" strokeWidth="2" />
-        <text x="14" y="24" fontSize="15" fontWeight="bold" fill="#166534">TOTAL ARRAY = 2</text>
-        <text x="14" y="44" fontSize="14" fill="#0f172a">TOTAL STRING = {primary.totalStrings}</text>
-        <text x="14" y="64" fontSize="14" fill="#0f172a">ARRAY 1 = {firstStrings} STRINGS X {primary.modulesPerString} PANEL EACH STRING</text>
-        <text x="14" y="82" fontSize="14" fill="#0f172a">ARRAY 2 = {secondStrings} STRINGS X {primary.modulesPerString} PANEL EACH STRING</text>
-      </g>
-
-      <Wire d={`M ${array1X + 250} ${arrayY + 600} V ${equipY - 44} H ${dcdbX - 70}`} color="#dc2626" width={4} />
-      <Wire d={`M ${array1X + 268} ${arrayY + 600} V ${equipY - 32} H ${dcdbX - 70}`} color="#1f2937" width={4} />
-      <Wire d={`M ${array2X + 250} ${arrayY + 600} V ${equipY - 20} H ${dcdbX - 70}`} color="#dc2626" width={4} />
-      <Wire d={`M ${array2X + 268} ${arrayY + 600} V ${equipY - 8} H ${dcdbX - 70}`} color="#1f2937" width={4} />
-      <CableTag x={570} y={equipY - 56} text={`${primary.dcStringCable} DC cable`} />
-
-      <DcdbBlock calc={primary} x={dcdbX} y={equipY} />
-      <Wire d={`M ${dcdbX + 70} ${equipY - 6} H ${invX - 62}`} color="#dc2626" width={4} />
-      <Wire d={`M ${dcdbX + 70} ${equipY + 8} H ${invX - 62}`} color="#1f2937" width={4} />
-      <CableTag x={940} y={equipY - 28} text={`${primary.dcMainCable} DC cable`} />
-
-      <InverterBlock calc={primary} x={invX} y={equipY} multi={calcs.length} />
-      <Wire d={`M ${invX + 62} ${equipY - 12} H ${acdbX - 60}`} color="#ef4444" width={3} />
-      {isThree && <>
-        <Wire d={`M ${invX + 62} ${equipY} H ${acdbX - 60}`} color="#eab308" width={3} />
-        <Wire d={`M ${invX + 62} ${equipY + 12} H ${acdbX - 60}`} color="#111827" width={3} />
-        <Wire d={`M ${invX + 62} ${equipY + 24} H ${acdbX - 60}`} color="#94a3b8" width={3} />
-      </>}
-      <CableTag x={1190} y={equipY - 34} text={`${primary.acCable.cores} ${primary.acCable.size} flexi AC cable`} />
-
-      <AcdbBlock calc={primary} x={acdbX} y={equipY} isThree={isThree} />
-      <Wire d={`M ${acdbX + 60} ${equipY - 12} V ${bottomY - 18} H ${solarMeterX - 70}`} color="#ef4444" width={3} />
-      {isThree && <>
-        <Wire d={`M ${acdbX + 72} ${equipY} V ${bottomY - 6} H ${solarMeterX - 70}`} color="#eab308" width={3} />
-        <Wire d={`M ${acdbX + 84} ${equipY + 12} V ${bottomY + 6} H ${solarMeterX - 70}`} color="#111827" width={3} />
-        <Wire d={`M ${acdbX + 96} ${equipY + 24} V ${bottomY + 18} H ${solarMeterX - 70}`} color="#94a3b8" width={3} />
-      </>}
-
-      <MeterCabinet x={solarMeterX} y={bottomY} label="SOLAR METER" />
-      <SimplePanel x={lotoX} y={bottomY} w={112} h={128} title="LOTO METER" />
-      <SimplePanel x={ltX} y={bottomY} w={190} h={92} title="EXISTING LT PANEL" />
-      <SimplePanel x={700} y={bottomY} w={150} h={76} title="ELCB + MCCB" />
-      <MeterCabinet x={netX} y={bottomY} label="NET METER" />
-
-      <Wire d={`M ${solarMeterX - 70} ${bottomY - 18} H ${ltX + 95}`} color="#ef4444" width={3} />
-      {isThree && <>
-        <Wire d={`M ${solarMeterX - 70} ${bottomY - 6} H ${ltX + 95}`} color="#eab308" width={3} />
-        <Wire d={`M ${solarMeterX - 70} ${bottomY + 6} H ${ltX + 95}`} color="#111827" width={3} />
-        <Wire d={`M ${solarMeterX - 70} ${bottomY + 18} H ${ltX + 95}`} color="#94a3b8" width={3} />
-      </>}
-      <Wire d={`M ${ltX - 95} ${bottomY - 18} H ${netX + 30}`} color="#ef4444" width={3} />
-      <Wire d={`M ${ltX - 95} ${bottomY - 6} H ${netX + 30}`} color="#eab308" width={3} />
-      <Wire d={`M ${ltX - 95} ${bottomY + 6} H ${netX + 30}`} color="#111827" width={3} />
-      <Wire d={`M ${netX - 30} ${bottomY} H ${netX - 150}`} color="#ef4444" width={2.4} />
-      <text x={netX - 185} y={bottomY + 6} textAnchor="end" fontSize="13" fill="#0f172a">TATA DDL</text>
-      <CableTag x={1190} y={bottomY + 64} text={`${primary.acCable.cores} ${primary.acCable.size} ${primary.acCable.material} AC cable`} />
-
-      {laRequired && <LaBlock x={690} y={245} />}
-      <EarthingBlock data={data} x={140} y={980} />
-      <Wire d={`M 130 ${arrayY + 610} V 970`} color="#16a34a" width={2.4} />
-      <Wire d={`M ${dcdbX} ${equipY + 90} V 970 H 320`} color="#16a34a" width={2.2} dash="8,5" />
-      <Wire d={`M ${invX} ${equipY + 58} V 970 H 470`} color="#16a34a" width={2.2} dash="8,5" />
-    </g>
-  );
-
-  // Layout anchors (x positions of each stage along the flow).
-  const ARRAY_X = 120;
-  const DCDB_X = 720;
-  const INV_X = 1050;
-  const ACDB_X = 1380;
-  const METER_X = 1660;
-  const GRID_X = 1900;
-  const BUS_Y = 560;          // main horizontal DC/AC running level
-
-  return (
-    <g>
-      {/* Section heading */}
-      <text x={1190} y={70} textAnchor="middle" fontSize="30" fontWeight="bold" fill="#0f172a">
-        SINGLE LINE DIAGRAM — ROOFTOP SOLAR POWER PLANT
-      </text>
-      <text x={1190} y={96} textAnchor="middle" fontSize="14" fill="#475569">
-        {data.systemKwp.toFixed(2)} kWp • {data.totalModules} Modules • {data.totalStrings} Strings •
-        {' '}{data.totalInverterKw} kW Inverter • As per CEA 2013 / IEC 62446 / IS 732 / IS 3043
-      </text>
-
-      {/* ── PV ARRAYS ───────────────────────────────────────────────────── */}
-      {calcs.map((c, idx) => (
-        <ArrayBlock key={idx} calc={c} index={idx} x={ARRAY_X} y={150 + idx * 470} />
-      ))}
-
-      {/* DC bundle from arrays to DCDB */}
-      <Wire d={`M ${ARRAY_X + 360} ${BUS_Y} H ${DCDB_X - 70}`} color="#dc2626" />
-      <Wire d={`M ${ARRAY_X + 360} ${BUS_Y + 10} H ${DCDB_X - 70}`} color="#1f2937" />
-      <CableTag x={(ARRAY_X + 360 + DCDB_X) / 2} y={BUS_Y - 8}
-        text={`${primary.dcStringCable} DC Cable (string)`} />
-
-      {/* ── DCDB ────────────────────────────────────────────────────────── */}
-      <DcdbBlock calc={primary} x={DCDB_X} y={BUS_Y} />
-
-      {/* DCDB → Inverter */}
-      <Wire d={`M ${DCDB_X + 70} ${BUS_Y} H ${INV_X - 60}`} color="#dc2626" />
-      <Wire d={`M ${DCDB_X + 70} ${BUS_Y + 10} H ${INV_X - 60}`} color="#1f2937" />
-      <CableTag x={(DCDB_X + 70 + INV_X) / 2} y={BUS_Y - 8}
-        text={`${primary.dcMainCable} DC Cable (main)`} />
-
-      {/* ── INVERTER ────────────────────────────────────────────────────── */}
-      <InverterBlock calc={primary} x={INV_X} y={BUS_Y} multi={calcs.length} />
-
-      {/* Inverter → ACDB */}
-      <Wire d={`M ${INV_X + 60} ${BUS_Y} H ${ACDB_X - 60}`} color="#ef4444" />
-      {isThree && <>
-        <Wire d={`M ${INV_X + 60} ${BUS_Y + 8} H ${ACDB_X - 60}`} color="#eab308" />
-        <Wire d={`M ${INV_X + 60} ${BUS_Y + 16} H ${ACDB_X - 60}`} color="#111827" />
-        <Wire d={`M ${INV_X + 60} ${BUS_Y + 24} H ${ACDB_X - 60}`} color="#94a3b8" />
-      </>}
-      <CableTag x={(INV_X + 60 + ACDB_X) / 2} y={BUS_Y - 8}
-        text={`4 Core ${primary.acCable.size} Flexi AC Cable`} />
-
-      {/* ── ACDB ────────────────────────────────────────────────────────── */}
-      <AcdbBlock calc={primary} x={ACDB_X} y={BUS_Y} isThree={isThree} />
-
-      {/* ACDB → Meter */}
-      <Wire d={`M ${ACDB_X + 60} ${BUS_Y} H ${METER_X - 30}`} color="#ef4444" />
-      {isThree && <>
-        <Wire d={`M ${ACDB_X + 60} ${BUS_Y + 8} H ${METER_X - 30}`} color="#eab308" />
-        <Wire d={`M ${ACDB_X + 60} ${BUS_Y + 16} H ${METER_X - 30}`} color="#111827" />
-      </>}
-      <CableTag x={(ACDB_X + 60 + METER_X) / 2} y={BUS_Y - 8}
-        text={`${primary.acCable.cores} ${primary.acCable.size} ${primary.acCable.material} AC Cable`} />
-
-      {/* ── NET / BI-DIRECTIONAL METER ──────────────────────────────────── */}
-      <MeterBlock x={METER_X} y={BUS_Y} />
-
-      {/* Meter → Grid */}
-      <Wire d={`M ${METER_X + 30} ${BUS_Y} H ${GRID_X - 40}`} color="#ef4444" />
-      {isThree && <>
-        <Wire d={`M ${METER_X + 30} ${BUS_Y + 8} H ${GRID_X - 40}`} color="#eab308" />
-        <Wire d={`M ${METER_X + 30} ${BUS_Y + 16} H ${GRID_X - 40}`} color="#111827" />
-      </>}
-
-      {/* ── EXISTING LT PANEL / GRID ────────────────────────────────────── */}
-      <GridBlock x={GRID_X} y={BUS_Y} isThree={isThree} />
-
-      {/* ── LIGHTNING ARRESTOR ──────────────────────────────────────────── */}
-      {laRequired && <LaBlock x={ARRAY_X + 470} y={210} />}
-
-      {/* ── EARTHING SYSTEM ─────────────────────────────────────────────── */}
-      <EarthingBlock data={data} x={DCDB_X - 40} y={BUS_Y + 230} />
-    </g>
-  );
-}
-
-// ─── Wire & label primitives ─────────────────────────────────────────────────
-
-function Wire({ d, color, width = 2.4, dash }: { d: string; color: string; width?: number; dash?: string }) {
+function Wire({ d, color, width = 1.7, dash }: { d: string; color: string; width?: number; dash?: string }) {
   return <path d={d} fill="none" stroke={color} strokeWidth={width} strokeDasharray={dash} />;
 }
 
-function CableTag({ x, y, text }: { x: number; y: number; text: string }) {
+function Tag({ x, y, text, size = 13, anchor = 'middle', bold = false }: {
+  x: number; y: number; text: string; size?: number; anchor?: 'start' | 'middle' | 'end'; bold?: boolean;
+}) {
   return (
-    <text x={x} y={y} textAnchor="middle" fontSize="11" fill="#334155" fontStyle="italic">
+    <text x={x} y={y} textAnchor={anchor} fontSize={size} fontStyle="italic"
+      fontWeight={bold ? 'bold' : 'normal'} fill="#111">
       {text}
     </text>
   );
 }
 
-// =============================================================================
-// PV ARRAY block — strings of modules with per-string fuse
-// =============================================================================
+function VTag({ x, y, text, size = 12 }: { x: number; y: number; text: string; size?: number }) {
+  return (
+    <text x={x} y={y} textAnchor="middle" fontSize={size} fontStyle="italic" fill="#111"
+      transform={`rotate(-90 ${x} ${y})`}>
+      {text}
+    </text>
+  );
+}
 
-function DenseArrayBlock({
-  calc,
-  index,
-  x,
-  y,
-  stringsShown,
-  stringStart,
-}: {
-  calc: InverterCalc;
-  index: number;
-  x: number;
-  y: number;
-  stringsShown: number;
-  stringStart: number;
+/** A real photograph with a hairline frame and an italic label above/below. */
+function Photo({ href, x, y, w, h, label, labelPos = 'top', labelSize = 15 }: {
+  href: string; x: number; y: number; w: number; h: number;
+  label?: string[]; labelPos?: 'top' | 'bottom'; labelSize?: number;
 }) {
-  const { modulesPerString, modSpec, stringVoc, stringIsc, stringFuseA } = calc;
-  const stringCount = Math.max(1, stringsShown);
-  const stringGap = Math.min(86, 505 / stringCount);
-  const moduleCount = Math.min(modulesPerString, 15);
-  const moduleH = Math.min(24, 420 / moduleCount);
-
   return (
-    <g transform={`translate(${x}, ${y})`}>
-      <text x="110" y="-22" textAnchor="middle" fontSize="22" fontStyle="italic" fill="#0f172a">
-        ARRAY-{index + 1}
-      </text>
-      <rect x="0" y="0" width="260" height="620" fill="white" stroke="#111" strokeWidth="1.4" />
-      <text x="16" y="18" fontSize="10" fontWeight="bold" fill="#0f172a">TABLE &amp; CABLE</text>
-      <text x="16" y="31" fontSize="9" fill="#0f172a">{stringCount} STRINGS</text>
-      <text x="160" y="18" fontSize="10" fontWeight="bold" fill="#0f172a">TOTAL STRING: {stringCount}</text>
-      <text x="160" y="31" fontSize="9" fill="#0f172a">{modulesPerString} PANELS EACH</text>
-      <text x="-24" y="310" textAnchor="middle" fontSize="12" fontStyle="italic" fill="#0f172a" transform="rotate(-90 -24 310)">
-        {calc.totalModules} PANELS - {modSpec.wattage}Wp {modSpec.cellType || 'MONO'}
-      </text>
-
-      {Array.from({ length: stringCount }).map((_, i) => {
-        const sy = 62 + i * stringGap;
-        const stringNo = stringStart + i;
-        return (
-          <g key={i}>
-            <circle cx="28" cy={sy + 8} r="15" fill="white" stroke="#22c55e" strokeWidth="2" />
-            <text x="28" y={sy + 12} textAnchor="middle" fontSize="10" fontWeight="bold" fill="#16a34a">{stringNo}</text>
-            <g transform={`translate(64, ${sy})`}>
-              {Array.from({ length: moduleCount }).map((_, m) => (
-                <g key={m} transform={`translate(${m * 10}, 0)`}>
-                  <rect x="0" y="0" width="8" height={moduleH} fill="#123a8c" stroke="#02133d" strokeWidth="0.5" />
-                  <line x1="0" y1={moduleH / 2} x2="8" y2={moduleH / 2} stroke="#38bdf8" strokeWidth="0.4" />
-                </g>
-              ))}
-              <line x1="-10" y1={moduleH + 8} x2={moduleCount * 10 + 18} y2={moduleH + 8} stroke="#dc2626" strokeWidth="2" />
-              <line x1="-10" y1={moduleH + 15} x2={moduleCount * 10 + 18} y2={moduleH + 15} stroke="#1f2937" strokeWidth="2" />
-              <text x={moduleCount * 10 + 24} y={moduleH + 4} fontSize="8" fill="#334155">{stringFuseA}A</text>
-            </g>
-          </g>
-        );
-      })}
-
-      <line x1="210" y1="64" x2="210" y2="575" stroke="#dc2626" strokeWidth="3" />
-      <line x1="226" y1="76" x2="226" y2="575" stroke="#1f2937" strokeWidth="3" />
-      <line x1="210" y1="575" x2="250" y2="600" stroke="#dc2626" strokeWidth="3" />
-      <line x1="226" y1="575" x2="268" y2="600" stroke="#1f2937" strokeWidth="3" />
-      <text x="78" y="604" fontSize="9" fill="#475569">
-        Voc {stringVoc.toFixed(0)}V / Isc {stringIsc.toFixed(1)}A
-      </text>
-    </g>
-  );
-}
-
-function SimplePanel({ x, y, w, h, title }: { x: number; y: number; w: number; h: number; title: string }) {
-  return (
-    <g transform={`translate(${x}, ${y})`}>
-      <rect x={-w / 2} y={-h / 2} width={w} height={h} fill="white" stroke="#111" strokeWidth="1.5" />
-      <text x="0" y="4" textAnchor="middle" fontSize="13" fontWeight="bold" fill="#0f172a">{title}</text>
-      <rect x={-w / 2 + 10} y={h / 2 - 28} width={w - 20} height="14" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1" />
-    </g>
-  );
-}
-
-function MeterCabinet({ x, y, label }: { x: number; y: number; label: string }) {
-  return (
-    <g transform={`translate(${x}, ${y})`}>
-      <rect x="-56" y="-74" width="112" height="148" fill="#f8fafc" stroke="#a16207" strokeWidth="2" />
-      <circle cx="0" cy="-6" r="32" fill="white" stroke="#111" strokeWidth="1.5" />
-      <text x="0" y="-2" textAnchor="middle" fontSize="12" fontWeight="bold" fill="#111">kWh</text>
-      <rect x="-26" y="30" width="52" height="18" fill="#dbeafe" stroke="#64748b" strokeWidth="1" />
-      <text x="0" y="42" textAnchor="middle" fontSize="8" fill="#0369a1">00000.0</text>
-      <text x="76" y="0" textAnchor="middle" fontSize="13" fontWeight="bold" fill="#0f172a" transform="rotate(-90 76 0)">
-        {label}
-      </text>
-    </g>
-  );
-}
-
-function ArrayBlock({ calc, index, x, y }: { calc: InverterCalc; index: number; x: number; y: number }) {
-  const { totalStrings, modulesPerString, modSpec, stringVoc, stringVmpp, stringIsc, stringFuseA } = calc;
-  const shownStrings = Math.min(totalStrings, 6);
-  const rowGap = 58;
-  const boxH = shownStrings * rowGap + 70;
-
-  return (
-    <g transform={`translate(${x}, ${y})`}>
-      <rect x="0" y="0" width="360" height={boxH} fill="#fffdf5" stroke="#f59e0b"
-        strokeWidth="2" rx="6" strokeDasharray="8,4" />
-      <text x="12" y="22" fontSize="16" fontWeight="bold" fill="#1e3a8a">
-        ARRAY {index + 1}
-      </text>
-      <text x="180" y="22" textAnchor="middle" fontSize="11" fill="#475569">
-        {totalStrings} Strings × {modulesPerString} Modules
-      </text>
-
-      {Array.from({ length: shownStrings }).map((_, sIdx) => {
-        const sy = 44 + sIdx * rowGap;
-        const isLast = sIdx === shownStrings - 1 && totalStrings > shownStrings;
-        const shownMods = 6;
-        return (
-          <g key={sIdx} transform={`translate(20, ${sy})`}>
-            <text x="-6" y="2" fontSize="9" fontWeight="bold" fill="#0369a1">S{sIdx + 1}</text>
-            {Array.from({ length: shownMods }).map((_, mIdx) => (
-              <g key={mIdx} transform={`translate(${24 + mIdx * 34}, 0)`}>
-                <use href="#sym-pv" />
-                {mIdx < shownMods - 1 && (
-                  <line x1="14" y1="0" x2="20" y2="0" stroke="#dc2626" strokeWidth="1.8" />
-                )}
-              </g>
-            ))}
-            {/* "+N more" indicator */}
-            {modulesPerString > shownMods && (
-              <text x={24 + shownMods * 34} y="3" fontSize="8" fill="#64748b">
-                …+{modulesPerString - shownMods}
-              </text>
-            )}
-            {/* string fuse + run to common rail */}
-            <line x1={24 + shownMods * 34 + 26} y1="0" x2={300} y2="0" stroke="#dc2626" strokeWidth="1.8" />
-            <g transform={`translate(${300}, 0) scale(0.6)`}>
-              <use href="#sym-fuse" />
-            </g>
-            <text x={312} y="-10" fontSize="8" fill="#334155">{stringFuseA}A</text>
-            {isLast && (
-              <text x="150" y="26" fontSize="8" fill="#94a3b8">
-                (+{totalStrings - shownStrings} more strings)
-              </text>
-            )}
-          </g>
-        );
-      })}
-
-      {/* String spec strip */}
-      <text x="12" y={boxH - 30} fontSize="9" fill="#475569">
-        Module: {modSpec.brand} {modSpec.wattage}Wp {modSpec.cellType || ''}
-      </text>
-      <text x="12" y={boxH - 16} fontSize="9" fill="#475569">
-        String: Voc {stringVoc.toFixed(0)}V • Vmpp {stringVmpp.toFixed(0)}V • Isc {stringIsc.toFixed(1)}A
-      </text>
-
-      {/* DC + / − rail out */}
-      <line x1="300" y1="44" x2="300" y2={boxH - 44} stroke="#dc2626" strokeWidth="2" />
-      <line x1="340" y1="56" x2="340" y2={boxH - 44} stroke="#1f2937" strokeWidth="2" />
-    </g>
-  );
-}
-
-// =============================================================================
-// DCDB (DC combiner / distribution box)
-// =============================================================================
-
-function DcdbBlock({ calc, x, y }: { calc: InverterCalc; x: number; y: number }) {
-  const { totalStrings, dcMainA, dcStringCable } = calc;
-  return (
-    <g transform={`translate(${x}, ${y})`}>
-      <rect x="-70" y="-90" width="140" height="180" fill="#eff6ff" stroke="#0369a1" strokeWidth="2" rx="6" />
-      <text x="0" y="-70" textAnchor="middle" fontSize="13" fontWeight="bold" fill="#0369a1">DCDB</text>
-      <text x="0" y="-56" textAnchor="middle" fontSize="9" fill="#475569">
-        {totalStrings} IN / 1 OUT
-      </text>
-
-      {/* SPD */}
-      <g transform="translate(-36, -20)">
-        <use href="#sym-spd" />
-        <text x="0" y="24" textAnchor="middle" fontSize="8" fill="#334155">SPD</text>
-        <text x="0" y="34" textAnchor="middle" fontSize="7" fill="#64748b">Type II</text>
-        <line x1="0" y1="12" x2="0" y2="46" stroke="#16a34a" strokeWidth="1.4" />
-        <g transform="translate(0, 46) scale(0.7)"><use href="#sym-earth" /></g>
-      </g>
-
-      {/* DC breaker */}
-      <g transform="translate(36, -20)">
-        <use href="#sym-breaker" />
-        <text x="0" y="28" textAnchor="middle" fontSize="8" fill="#334155">MCB</text>
-        <text x="0" y="38" textAnchor="middle" fontSize="7" fill="#64748b">{dcMainA}A DC</text>
-      </g>
-
-      <text x="0" y="78" textAnchor="middle" fontSize="8" fill="#64748b">
-        {totalStrings}× {dcStringCable} in
-      </text>
-    </g>
-  );
-}
-
-// =============================================================================
-// INVERTER
-// =============================================================================
-
-function InverterBlock({ calc, x, y, multi }: { calc: InverterCalc; x: number; y: number; multi: number }) {
-  const { invSpec, dcIsolatorA, stringVmpp, arrayDcCurrent } = calc;
-  const isThree = (invSpec.phase || '').includes('Three');
-  return (
-    <g transform={`translate(${x}, ${y})`}>
-      {/* DC isolator just before inverter */}
-      <g transform="translate(-60, -42)">
-        <use href="#sym-isolator" />
-        <text x="0" y="-14" textAnchor="middle" fontSize="8" fill="#334155">DC Isolator</text>
-        <text x="0" y="24" textAnchor="middle" fontSize="7" fill="#64748b">{dcIsolatorA}A • 1000V</text>
-      </g>
-
-      <rect x="-60" y="-58" width="120" height="116" fill="#f0f9ff" stroke="#0ea5e9" strokeWidth="2.4" rx="8" />
-      <text x="0" y="-36" textAnchor="middle" fontSize="13" fontWeight="bold" fill="#0369a1">INVERTER</text>
-      <text x="0" y="-20" textAnchor="middle" fontSize="9" fill="#0c4a6e">{invSpec.brand}</text>
-      <text x="0" y="-7" textAnchor="middle" fontSize="9" fill="#0c4a6e">{invSpec.model}</text>
-      <line x1="-28" y1="2" x2="28" y2="2" stroke="#0369a1" strokeWidth="1" />
-      <text x="0" y="16" textAnchor="middle" fontSize="10" fontWeight="bold" fill="#0f172a">
-        {invSpec.capacityKw} kW {isThree ? '3-Ph' : '1-Ph'}
-      </text>
-      <text x="0" y="30" textAnchor="middle" fontSize="8" fill="#475569">
-        {invSpec.mpptCount} MPPT • η {(invSpec.efficiency * 100).toFixed(1)}%
-      </text>
-      <text x="0" y="44" textAnchor="middle" fontSize="8" fill="#475569">DC→AC</text>
-      {/* DC input note */}
-      <text x="-58" y="-62" fontSize="7" fill="#dc2626">DC in {stringVmpp.toFixed(0)}V / {arrayDcCurrent.toFixed(0)}A</text>
-      {multi > 1 && (
-        <text x="0" y="74" textAnchor="middle" fontSize="8" fill="#94a3b8">
-          (×{multi} inverters — primary shown)
+    <g>
+      <image href={href} x={x} y={y} width={w} height={h} preserveAspectRatio="xMidYMid meet" />
+      <rect x={x} y={y} width={w} height={h} fill="none" stroke="#94a3b8" strokeWidth="0.6" />
+      {label?.map((line, i) => (
+        <text
+          key={i}
+          x={x + w / 2}
+          y={labelPos === 'top' ? y - 10 - (label.length - 1 - i) * 19 : y + h + 19 + i * 19}
+          textAnchor="middle" fontSize={labelSize} fontStyle="italic" fontWeight="bold" fill="#111"
+        >
+          {line}
         </text>
-      )}
-      {/* Wi-Fi monitoring dot */}
-      <circle cx="-50" cy="-50" r="4" fill="#10b981" />
-      <text x="-44" y="-47" fontSize="6" fill="#059669">WiFi</text>
-      {/* AC earthing */}
-      <g transform="translate(0, 58) scale(0.7)"><use href="#sym-earth" /></g>
-    </g>
-  );
-}
-
-// =============================================================================
-// ACDB (AC distribution board: MCB + SPD + RCCB)
-// =============================================================================
-
-function AcdbBlock({ calc, x, y, isThree }: { calc: InverterCalc; x: number; y: number; isThree: boolean }) {
-  const { acBreakerA } = calc;
-  return (
-    <g transform={`translate(${x}, ${y})`}>
-      <rect x="-60" y="-90" width="120" height="180" fill="#eff6ff" stroke="#0369a1" strokeWidth="2" rx="6" />
-      <text x="0" y="-70" textAnchor="middle" fontSize="13" fontWeight="bold" fill="#0369a1">ACDB</text>
-      <text x="0" y="-56" textAnchor="middle" fontSize="9" fill="#475569">{isThree ? '3-Phase' : '1-Phase'}</text>
-
-      <g transform="translate(-32, -22)">
-        <use href="#sym-breaker" />
-        <text x="0" y="28" textAnchor="middle" fontSize="8" fill="#334155">MCB</text>
-        <text x="0" y="38" textAnchor="middle" fontSize="7" fill="#64748b">{acBreakerA}A {isThree ? '4P' : '2P'}</text>
-      </g>
-
-      <g transform="translate(0, -22)">
-        <use href="#sym-spd" />
-        <text x="0" y="24" textAnchor="middle" fontSize="8" fill="#334155">SPD</text>
-        <text x="0" y="34" textAnchor="middle" fontSize="7" fill="#64748b">Type II</text>
-        <line x1="0" y1="12" x2="0" y2="44" stroke="#16a34a" strokeWidth="1.4" />
-        <g transform="translate(0, 44) scale(0.6)"><use href="#sym-earth" /></g>
-      </g>
-
-      <g transform="translate(32, -22)">
-        <use href="#sym-breaker" />
-        <text x="0" y="28" textAnchor="middle" fontSize="8" fill="#334155">RCCB</text>
-        <text x="0" y="38" textAnchor="middle" fontSize="7" fill="#64748b">300mA</text>
-      </g>
-
-      <text x="0" y="78" textAnchor="middle" fontSize="8" fill="#64748b">ELCB + MCCB</text>
-    </g>
-  );
-}
-
-// =============================================================================
-// Net / bi-directional meter
-// =============================================================================
-
-function MeterBlock({ x, y }: { x: number; y: number }) {
-  return (
-    <g transform={`translate(${x}, ${y})`}>
-      <rect x="-30" y="-44" width="60" height="88" fill="#f0fdf4" stroke="#16a34a" strokeWidth="2" rx="6" />
-      <g transform="translate(0, -8)"><use href="#sym-meter" /></g>
-      <text x="0" y="22" textAnchor="middle" fontSize="9" fontWeight="bold" fill="#166534">NET METER</text>
-      <text x="0" y="34" textAnchor="middle" fontSize="7" fill="#475569">Bi-directional</text>
-    </g>
-  );
-}
-
-// =============================================================================
-// Existing LT panel / utility grid
-// =============================================================================
-
-function GridBlock({ x, y, isThree }: { x: number; y: number; isThree: boolean }) {
-  return (
-    <g transform={`translate(${x}, ${y})`}>
-      <rect x="-40" y="-70" width="160" height="140" fill="#ecfdf5" stroke="#16a34a" strokeWidth="2.4" rx="8" />
-      <text x="40" y="-46" textAnchor="middle" fontSize="13" fontWeight="bold" fill="#166534">UTILITY GRID</text>
-      <text x="40" y="-30" textAnchor="middle" fontSize="9" fill="#475569">Existing LT Panel</text>
-      <g transform="translate(40, 6)">
-        <circle cx="0" cy="0" r="26" fill="none" stroke="#166534" strokeWidth="2" />
-        <line x1="-18" y1="-18" x2="18" y2="18" stroke="#166534" strokeWidth="2" />
-        <line x1="-18" y1="18" x2="18" y2="-18" stroke="#166534" strokeWidth="2" />
-      </g>
-      <text x="40" y="52" textAnchor="middle" fontSize="9" fill="#166534">
-        {isThree ? '415V 3-Ph' : '230V 1-Ph'} • 50Hz
-      </text>
-    </g>
-  );
-}
-
-// =============================================================================
-// Lightning arrestor
-// =============================================================================
-
-function LaBlock({ x, y }: { x: number; y: number }) {
-  return (
-    <g transform={`translate(${x}, ${y})`}>
-      <use href="#sym-la" />
-      <text x="0" y="52" textAnchor="middle" fontSize="9" fontWeight="bold" fill="#92400e">LIGHTNING</text>
-      <text x="0" y="64" textAnchor="middle" fontSize="9" fontWeight="bold" fill="#92400e">ARRESTOR</text>
-      <line x1="0" y1="34" x2="0" y2="120" stroke="#16a34a" strokeWidth="1.6" strokeDasharray="4,3" />
-      <g transform="translate(0, 120) scale(0.8)"><use href="#sym-earth" /></g>
-    </g>
-  );
-}
-
-// =============================================================================
-// Earthing system (DC / AC / LA pits)
-// =============================================================================
-
-function EarthingBlock({ data, x, y }: { data: SldData; x: number; y: number }) {
-  const labels = ['DC Earthing', 'AC Earthing'];
-  if (data.laRequired) labels.push('LA Earthing');
-  return (
-    <g transform={`translate(${x}, ${y})`}>
-      <text x="0" y="-10" fontSize="11" fontWeight="bold" fill="#166534">
-        EARTHING SYSTEM — {data.earthPits} Pits • 6 sq.mm Cu • &lt; 5Ω (IS 3043)
-      </text>
-      {labels.map((label, i) => (
-        <g key={i} transform={`translate(${i * 150}, 30)`}>
-          <g transform="scale(1.4)"><use href="#sym-earth" /></g>
-          <text x="0" y="36" textAnchor="middle" fontSize="9" fill="#334155">{label}</text>
-        </g>
       ))}
     </g>
   );
 }
 
 // =============================================================================
-// Title block (right + bottom) — legends, summary, revision table
-// Project / Client / Solar Vendor are left blank for the user to fill in later.
+// PV ARRAY — realistic module tables with circled string numbers
 // =============================================================================
 
-function TitleBlock({ data, projectName }: { data: SldData; projectName: string }) {
-  const { primary, systemKwp, totalModules, totalStrings, totalInverterKw } = data;
-  const RX = 1960;            // left edge of the right-hand title strip
-  const RW = 396;             // width of the title strip
+const PANEL_W = 15;
+const PANEL_H = 40;
+const PANEL_GAP = 1.6;
+const GROUP_GAP = 7;          // extra gap every 4 panels (separate tables)
+
+function panelRowWidth(count: number): number {
+  return count * (PANEL_W + PANEL_GAP) + Math.floor(Math.max(0, count - 1) / 4) * GROUP_GAP;
+}
+
+/** One string of PV modules drawn as table(s) of portrait panels. */
+function PanelString({ x, y, count, maxShown = 16 }: { x: number; y: number; count: number; maxShown?: number }) {
+  const shown = Math.min(count, maxShown);
+  let px = 0;
+  const panels = Array.from({ length: shown }).map((_, i) => {
+    const cx = px;
+    px += PANEL_W + PANEL_GAP + ((i + 1) % 4 === 0 ? GROUP_GAP : 0);
+    return (
+      <g key={i} transform={`translate(${cx}, 0)`}>
+        <rect x="0" y="0" width={PANEL_W} height={PANEL_H} fill="url(#pv-cells)" stroke="#0b1f4d" strokeWidth="0.9" />
+      </g>
+    );
+  });
+  return (
+    <g transform={`translate(${x}, ${y})`}>
+      {panels}
+      {count > shown && (
+        <text x={panelRowWidth(shown) + 6} y={PANEL_H / 2 + 4} fontSize="11" fontStyle="italic" fill="#334155">
+          +{count - shown}
+        </text>
+      )}
+    </g>
+  );
+}
+
+function ArrayGroupBlock({ calc, group, index, x, y }: {
+  calc: InverterCalc; group: ArrayGroup; index: number; x: number; y: number;
+}) {
+  const { modSpec } = calc;
+  const stringCount = group.stringSizes.length;
+  const rowGap = Math.min(96, Math.max(58, 470 / Math.max(1, stringCount)));
+  const maxRowW = panelRowWidth(Math.min(Math.max(...group.stringSizes, 1), 16)) + 44;
+  const boxW = Math.max(300, maxRowW + 56);
+  const boxH = stringCount * rowGap + 74;
+  const panels = group.stringSizes.reduce((a, b) => a + b, 0);
+  const perString = Math.round(panels / Math.max(1, stringCount));
+
+  return (
+    <g transform={`translate(${x}, ${y})`}>
+      <text x={boxW / 2} y="-16" textAnchor="middle" fontSize="24" fontStyle="italic" fontWeight="bold" fill="#111">
+        ARRAY - {index + 1}
+      </text>
+      <rect x="0" y="0" width={boxW} height={boxH} fill="white" stroke="#111" strokeWidth="1.1" />
+
+      <text x="12" y="22" fontSize="12" fontStyle="italic" fontWeight="bold" fill="#111">
+        TOTAL STRING : {stringCount}
+      </text>
+      <text x={boxW - 12} y="22" textAnchor="end" fontSize="12" fontStyle="italic" fill="#111">
+        {perString} PANEL EACH STRING
+      </text>
+
+      {/* rotated capacity label on the left flank */}
+      <VTag x={-18} y={boxH / 2} size={15}
+        text={`${panels} PANELS - ${modSpec.brand.toUpperCase()} ${modSpec.wattage}W ${(modSpec.cellType || 'MONO').toUpperCase()}`} />
+
+      {group.stringSizes.map((size, i) => {
+        const sy = 46 + i * rowGap;
+        const stringNo = group.stringStart + i;
+        const rowW = panelRowWidth(Math.min(size, 16));
+        return (
+          <g key={i}>
+            <PanelString x={46} y={sy} count={size} />
+            {/* circled string number */}
+            <circle cx={46 + rowW + 30} cy={sy + PANEL_H / 2} r="14" fill="white" stroke="#16a34a" strokeWidth="1.6" />
+            <text x={46 + rowW + 30} y={sy + PANEL_H / 2 - 6} textAnchor="middle" fontSize="7" fill="#16a34a">STRING</text>
+            <text x={46 + rowW + 30} y={sy + PANEL_H / 2 + 8} textAnchor="middle" fontSize="12" fontWeight="bold" fill="#16a34a">
+              {stringNo}
+            </text>
+            {/* string +/− take-off to the left bus */}
+            <Wire d={`M 46 ${sy + PANEL_H - 6} H 30`} color="#dc2626" width={1.3} />
+            <Wire d={`M 46 ${sy + PANEL_H - 1} H 24`} color="#2563eb" width={1.3} />
+          </g>
+        );
+      })}
+
+      {/* vertical +/− buses down the left inside edge, exiting bottom */}
+      <Wire d={`M 30 ${46 + PANEL_H - 6} V ${boxH + 14}`} color="#dc2626" width={1.3} />
+      <Wire d={`M 24 ${46 + PANEL_H - 1} V ${boxH + 20}`} color="#2563eb" width={1.3} />
+    </g>
+  );
+}
+
+// =============================================================================
+// Main diagram
+// =============================================================================
+
+function MainDiagram({ data }: { data: SldData }) {
+  const { primary, arrays, isThree, laRequired, calcs } = data;
+
+  // Layout anchors
+  const a1x = 150, a1y = 140;
+  const a2x = 560, a2y = 140;
+  const arr1 = arrays[0];
+  const arr2 = arrays[1];
+
+  const s1 = arr1.stringSizes.length;
+  const rowGap1 = Math.min(96, Math.max(58, 470 / Math.max(1, s1)));
+  const box1H = s1 * rowGap1 + 74;
+  let box2H = 0;
+  if (arr2) {
+    const s2 = arr2.stringSizes.length;
+    const rowGap2 = Math.min(96, Math.max(58, 470 / Math.max(1, s2)));
+    box2H = s2 * rowGap2 + 74;
+  }
+
+  const dcRunY = Math.max(a1y + box1H, a2y + box2H) + 70;   // horizontal DC run level
+
+  const laX = 1060, laY = 330;
+  const dcdbX = 950, eqY = 620;      // photo top-left anchors
+  const invX = 1230;
+  const acdbX = 1540;
+
+  const botY = 1130;                  // bottom equipment row (photo top edge)
+  const gridX = 210, netX = 420, elcbX = 700, ltX = 950, lotoX = 1300, smX = 1560;
+
+  const acColors = isThree ? ['#dc2626', '#eab308', '#2563eb', '#111827'] : ['#dc2626', '#111827'];
 
   return (
     <g>
-      {/* ── Right-hand legend / summary strip ─────────────────────────── */}
-      <rect x={RX} y={110} width={RW} height={1290} fill="white" stroke="#111" strokeWidth="1.4" />
+      {/* ── ARRAYS ─────────────────────────────────────────────────────── */}
+      <Tag x={34} y={a1y + 40} text="GI" size={15} bold anchor="start" />
+      <Tag x={34} y={a1y + 60} text="MOUNTING" size={15} bold anchor="start" />
+      <Tag x={34} y={a1y + 80} text="STRUCTURE" size={15} bold anchor="start" />
+      <ArrayGroupBlock calc={primary} group={arr1} index={0} x={a1x} y={a1y} />
+      {arr2 && (
+        <>
+          <ArrayGroupBlock calc={primary} group={arr2} index={1} x={a2x} y={a2y} />
+          <Tag x={a2x + 460} y={a2y - 40} text="GI MOUNTING" size={15} bold anchor="start" />
+          <Tag x={a2x + 460} y={a2y - 20} text="STRUCTURE" size={15} bold anchor="start" />
+          <Wire d={`M ${a2x + 452} ${a2y - 34} L ${a2x + 380} ${a2y + 30}`} color="#334155" width={0.8} />
+        </>
+      )}
 
-      {/* Legends */}
-      <text x={RX + 12} y={140} fontSize="14" fontWeight="bold" fill="#0f172a">LEGENDS</text>
-      <line x1={RX + 12} y1={148} x2={RX + RW - 12} y2={148} stroke="#111" strokeWidth="1" />
+      {/* ── Array summary box ──────────────────────────────────────────── */}
+      <g transform="translate(1290, 150)">
+        <rect x="0" y="0" width="470" height={arr2 ? 112 : 90} fill="white" stroke="#16a34a" strokeWidth="1.4" />
+        <text x="16" y="28" fontSize="17" fontStyle="italic" fontWeight="bold" fill="#111">
+          TOTAL ARRAY = {arrays.length}
+        </text>
+        <text x="16" y="52" fontSize="15" fontStyle="italic" fill="#111">
+          TOTAL STRING = {primary.totalStrings}
+        </text>
+        <text x="16" y="76" fontSize="15" fontStyle="italic" fill="#111">
+          ARRAY 1 = {arr1.stringSizes.length} STRINGS X {arr1.stringSizes[0] ?? 0} PANEL EACH STRING
+        </text>
+        {arr2 && (
+          <text x="16" y="100" fontSize="15" fontStyle="italic" fill="#111">
+            ARRAY 2 = {arr2.stringSizes.length} STRINGS X {arr2.stringSizes[0] ?? 0} PANEL EACH STRING
+          </text>
+        )}
+      </g>
+
+      {/* ── LIGHTNING ARRESTOR (photo) ─────────────────────────────────── */}
+      {laRequired && (
+        <g>
+          <Photo href={lightningArrestorPhoto} x={laX} y={laY} w={92} h={146} />
+          <Tag x={laX + 150} y={laY + 55} text="LIGHTNING" size={17} bold anchor="start" />
+          <Tag x={laX + 150} y={laY + 77} text="ARRESTOR" size={17} bold anchor="start" />
+          {/* LA earthing lead — jog right of the DC cable tags, down between
+              DCDB and inverter, then left above the bottom row into pit 1 */}
+          <Wire d={`M ${laX + 46} ${laY + 146} V 560 H ${invX - 8} V 1040 H 120 V 1385`} color="#16a34a" width={1.4} />
+          <Tag x={500} y={1032} text="EARTHING CU CABLE 16SQMM - LA" size={11} />
+        </g>
+      )}
+
+      {/* ── DC runs: arrays → DCDB ─────────────────────────────────────── */}
+      <Wire d={`M ${a1x + 30} ${a1y + box1H + 14} V ${dcRunY} H ${dcdbX - 16}`} color="#dc2626" width={1.4} />
+      <Wire d={`M ${a1x + 24} ${a1y + box1H + 20} V ${dcRunY + 6} H ${dcdbX - 16}`} color="#2563eb" width={1.4} />
+      {arr2 && (
+        <>
+          <Wire d={`M ${a2x + 30} ${a2y + box2H + 14} V ${dcRunY - 14} H ${dcdbX - 16}`} color="#dc2626" width={1.4} />
+          <Wire d={`M ${a2x + 24} ${a2y + box2H + 20} V ${dcRunY - 8} H ${dcdbX - 16}`} color="#2563eb" width={1.4} />
+        </>
+      )}
+      <Wire d={`M ${dcdbX - 16} ${dcRunY - 14} V ${eqY + 80} H ${dcdbX}`} color="#dc2626" width={1.4} />
+      <Wire d={`M ${dcdbX - 22} ${dcRunY + 6} V ${eqY + 92} H ${dcdbX}`} color="#2563eb" width={1.4} />
+      <Tag x={(a1x + dcdbX) / 2} y={dcRunY - 22} text={`${primary.dcStringCable} DC CABLE`} size={14} bold />
+
+      {/* ── DCDB (photo) ───────────────────────────────────────────────── */}
+      <Photo
+        href={dcdbPhoto} x={dcdbX} y={eqY} w={132} h={182}
+        label={[`DCDB ${primary.totalStrings} IN ${primary.totalStrings} OUT`]}
+      />
+      <text x={dcdbX + 66} y={eqY + 205} textAnchor="middle" fontSize="11" fontStyle="italic" fill="#334155">
+        {primary.stringFuseA}A gPV / SPD / {primary.dcMainA}A MCB
+      </text>
+
+      {/* DCDB → inverter */}
+      <Wire d={`M ${dcdbX + 132} ${eqY + 80} H ${invX}`} color="#dc2626" width={1.4} />
+      <Wire d={`M ${dcdbX + 132} ${eqY + 92} H ${invX}`} color="#2563eb" width={1.4} />
+      <Tag x={(dcdbX + 132 + invX) / 2} y={eqY + 50} text={`${primary.dcMainCable} DC CABLE`} size={13} bold />
+      <Tag x={(dcdbX + 132 + invX) / 2} y={eqY + 66} text={`VIA ${primary.dcIsolatorA}A DC ISOLATOR`} size={11} />
+
+      {/* ── INVERTER (photo) ───────────────────────────────────────────── */}
+      <Photo
+        href={inverterPhoto} x={invX} y={eqY - 20} w={200} h={202}
+        label={[
+          `${primary.invSpec.capacityKw} KW  ${isThree ? '3PH' : '1PH'}`,
+          `INVERTER - ${primary.invSpec.brand.toUpperCase()}`,
+        ]}
+      />
+      <text x={invX + 110} y={eqY + 205} textAnchor="middle" fontSize="11" fontStyle="italic" fill="#334155">
+        {primary.invSpec.model} • {primary.invSpec.mpptCount} MPPT
+      </text>
+      {calcs.length > 1 && (
+        <text x={invX + 110} y={eqY + 222} textAnchor="middle" fontSize="11" fontStyle="italic" fill="#64748b">
+          (x{calcs.length} INVERTERS — PRIMARY SHOWN)
+        </text>
+      )}
+      {/* Wi-Fi / internet drop (left of the caption text) */}
+      <Wire d={`M ${invX + 30} ${eqY + 182} V ${eqY + 320}`} color="#7c3aed" width={1.1} dash="6,4" />
+      <VTag x={invX + 18} y={eqY + 280} text="WIFI - INTERNET" size={11} />
+
+      {/* inverter → ACDB */}
+      {acColors.map((c, i) => (
+        <Wire key={i} d={`M ${invX + 200} ${eqY + 60 + i * 10} H ${acdbX}`} color={c} width={1.4} />
+      ))}
+      <Tag x={(invX + 200 + acdbX) / 2} y={eqY + 44} text={`${primary.acCable.cores} FLEXI`} size={13} bold />
+      <Tag x={(invX + 200 + acdbX) / 2} y={eqY + 30} text={`${primary.acCable.size} AC CABLE`} size={13} bold />
+
+      {/* ── ACDB (photo) ───────────────────────────────────────────────── */}
+      <Photo
+        href={acdbPhoto} x={acdbX} y={eqY + 10} w={118} h={138}
+        label={[`ACDB ${isThree ? '3PH' : '1PH'}`]}
+      />
+      <text x={acdbX + 59} y={eqY + 170} textAnchor="middle" fontSize="11" fontStyle="italic" fill="#334155">
+        {primary.acBreakerA}A {isThree ? '4P' : '2P'} MCB / SPD T-II / RCCB 300mA
+      </text>
+
+      {/* ── ACDB → SOLAR METER (armoured AC feeder) ────────────────────── */}
+      {acColors.map((c, i) => (
+        <Wire key={i}
+          d={`M ${acdbX + 118} ${eqY + 50 + i * 10} H ${smX + 250 + i * 8} V ${botY + 24 + i * 8} H ${smX + 170}`}
+          color={c} width={1.4} />
+      ))}
+      <Tag x={smX + 230} y={(eqY + botY) / 2 + 40} text={`${primary.acCable.cores} ${primary.acCable.size}`} size={13} bold anchor="end" />
+      <Tag x={smX + 230} y={(eqY + botY) / 2 + 58} text={`${primary.acCable.material} AC CABLE`} size={13} bold anchor="end" />
+
+      {/* ── BOTTOM ROW: meters & panels ────────────────────────────────── */}
+      {/* Solar meter (photo) */}
+      <Photo href={solarMeterPhoto} x={smX} y={botY - 20} w={170} h={140}
+        label={['SOLAR METER']} labelPos="bottom" />
+
+      {/* LOTO meter (photo) */}
+      <Photo href={lotoBoxPhoto} x={lotoX} y={botY - 10} w={130} h={116}
+        label={['LOTO METER']} labelPos="bottom" />
+      {acColors.map((c, i) => (
+        <Wire key={i} d={`M ${smX} ${botY + 30 + i * 8} H ${lotoX + 130}`} color={c} width={1.4} />
+      ))}
+
+      {/* Existing LT panel */}
+      <g>
+        <rect x={ltX} y={botY - 5} width={210} height={110} fill="white" stroke="#111" strokeWidth="1.4" />
+        <text x={ltX + 105} y={botY + 45} textAnchor="middle" fontSize="16" fontStyle="italic" fontWeight="bold" fill="#111">
+          EXISTING LT
+        </text>
+        <text x={ltX + 105} y={botY + 68} textAnchor="middle" fontSize="16" fontStyle="italic" fontWeight="bold" fill="#111">
+          PANEL
+        </text>
+      </g>
+      {acColors.map((c, i) => (
+        <Wire key={i} d={`M ${lotoX} ${botY + 30 + i * 8} H ${ltX + 210}`} color={c} width={1.4} />
+      ))}
+
+      {/* ELCB + MCCB */}
+      <g>
+        <rect x={elcbX} y={botY + 5} width={170} height={80} fill="white" stroke="#111" strokeWidth="1.4" />
+        <text x={elcbX + 85} y={botY + 52} textAnchor="middle" fontSize="16" fontStyle="italic" fontWeight="bold" fill="#111">
+          ELCB + MCCB
+        </text>
+      </g>
+      {acColors.map((c, i) => (
+        <Wire key={i} d={`M ${ltX} ${botY + 30 + i * 8} H ${elcbX + 170}`} color={c} width={1.4} />
+      ))}
+
+      {/* Net meter (photo) */}
+      <Photo href={netMeterPhoto} x={netX} y={botY - 15} w={150} h={120}
+        label={['NET METER']} />
+      {acColors.map((c, i) => (
+        <Wire key={i} d={`M ${elcbX} ${botY + 30 + i * 8} H ${netX + 150}`} color={c} width={1.4} />
+      ))}
+
+      {/* To grid */}
+      <Wire d={`M ${netX} ${botY + 45} H ${gridX + 55}`} color="#dc2626" width={1.4} />
+      <path d={`M ${gridX + 66} ${botY + 45} l 14 -7 v 14 z`} fill="#dc2626" />
+      <Tag x={gridX + 50} y={botY + 30} text="TO DISCOM GRID" size={13} bold anchor="start" />
+      <text x={netX + 75} y={botY + 130} textAnchor="middle" fontSize="10" fontStyle="italic" fill="#334155">
+        BI-DIRECTIONAL • CONNECTED TO GRID
+      </text>
+
+      {/* ── EARTHING SYSTEM ────────────────────────────────────────────── */}
+      {/* DC + AC earthing runs from DCDB / ACDB, routed above the bottom
+          row of equipment, dropping into the earth pits at bottom-left. */}
+      <Wire d={`M ${dcdbX + 66} ${eqY + 215} V 1062 H ${laRequired ? 180 : 120} V 1385`}
+        color="#16a34a" width={1.2} dash="9,5" />
+      <Tag x={500} y={1056} text="EARTHING CABLE 6SQMM - DC" size={11} />
+      <Wire d={`M ${acdbX + 59} ${eqY + 180} V 1084 H ${laRequired ? 240 : 180} V 1385`}
+        color="#16a34a" width={1.2} dash="9,5" />
+      <Tag x={500} y={1078} text="EARTHING CABLE 6SQMM - AC" size={11} />
+
+      <EarthPits x={120} y={1415} laRequired={laRequired} />
+    </g>
+  );
+}
+
+function EarthPits({ x, y, laRequired }: { x: number; y: number; laRequired: boolean }) {
+  const labels = laRequired ? ['LA', 'DC', 'AC'] : ['DC', 'AC'];
+  return (
+    <g transform={`translate(${x}, ${y})`}>
+      {labels.map((label, i) => (
+        <g key={i} transform={`translate(${i * 60}, 0)`}>
+          <use href="#sym-earthpit" />
+          <text x={0} y={34} textAnchor="middle" fontSize="11" fontStyle="italic" fontWeight="bold" fill="#166534">
+            {label}
+          </text>
+        </g>
+      ))}
+      <text x={labels.length * 60 - 20} y={5} fontSize="12" fontStyle="italic" fontWeight="bold" fill="#166534">
+        EARTH PITS — &lt;5Ω (IS 3043)
+      </text>
+    </g>
+  );
+}
+
+// =============================================================================
+// Right-hand title strip — key plan, notes, legends, summary, approval,
+// revision table, project / client / vendor / title rows
+// =============================================================================
+
+const RX = 1968;              // left edge of strip
+
+function TitleStrip({ data, projectName }: { data: SldData; projectName: string }) {
+  const { primary, systemKwp, totalModules, totalStrings, totalInverterKw } = data;
+  const today = new Date().toLocaleDateString('en-GB');
+
+  return (
+    <g>
+      <rect x={RX} y={22} width={2358 - RX} height={1640} fill="white" stroke="#111" strokeWidth="1.2" />
+
+      {/* ── Key plan ─────────────────────────────────────────────────── */}
+      <Compass cx={RX + 52} cy={100} r={34} />
+      <g>
+        <rect x={RX + 110} y={44} width={250} height={128} fill="#f1f5f9" stroke="#111" strokeWidth="0.9" />
+        {/* stylised site blocks */}
+        <rect x={RX + 128} y={62} width={60} height={38} fill="#cbd5e1" />
+        <rect x={RX + 200} y={70} width={70} height={30} fill="#cbd5e1" />
+        <rect x={RX + 286} y={58} width={50} height={44} fill="#cbd5e1" />
+        <rect x={RX + 150} y={116} width={80} height={40} fill="#1e3d8f" opacity="0.85" />
+        <rect x={RX + 150} y={116} width={80} height={40} fill="none" stroke="#dc2626" strokeWidth="1.6" />
+        <rect x={RX + 246} y={120} width={60} height={34} fill="#cbd5e1" />
+        <text x={RX + 235} y={188} textAnchor="middle" fontSize="11" fontStyle="italic" fill="#111">
+          (SITE KEY PLAN)
+        </text>
+      </g>
+
+      {/* ── Notes ────────────────────────────────────────────────────── */}
+      <text x={RX + 14} y={222} fontSize="12" fontWeight="bold" fill="#111">NOTES:</text>
+      <text x={RX + 14} y={240} fontSize="10.5" fill="#111">1.  ALL DIMENSIONS ARE IN MM, UNLESS OTHERWISE MENTIONED.</text>
+      <text x={RX + 14} y={256} fontSize="10.5" fill="#111">2.  DO NOT SCALE THE DRAWING. ONLY WRITTEN DIMENSION TO BE</text>
+      <text x={RX + 26} y={270} fontSize="10.5" fill="#111">FOLLOWED.</text>
+      <line x1={RX} y1={284} x2={2358} y2={284} stroke="#111" strokeWidth="0.9" />
+
+      {/* ── Legends ──────────────────────────────────────────────────── */}
+      <text x={RX + 14} y={306} fontSize="13" fontWeight="bold" fill="#111">LEGENDS :-</text>
+      <line x1={RX} y1={316} x2={2358} y2={316} stroke="#111" strokeWidth="0.7" />
+      <text x={RX + 30} y={334} fontSize="11" fontWeight="bold" fill="#111">SYMBOL</text>
+      <text x={RX + 150} y={334} fontSize="11" fontWeight="bold" fill="#111">DESCRIPTION</text>
+      <line x1={RX + 130} y1={316} x2={RX + 130} y2={806} stroke="#111" strokeWidth="0.7" />
+      <line x1={RX} y1={342} x2={2358} y2={342} stroke="#111" strokeWidth="0.7" />
+
       {[
-        { sym: 'pv', label: 'PV Module' },
-        { sym: 'fuse', label: 'DC Fuse' },
-        { sym: 'breaker', label: 'MCB / MCCB' },
-        { sym: 'isolator', label: 'DC Isolator' },
-        { sym: 'spd', label: 'Surge Protection (SPD)' },
-        { sym: 'meter', label: 'Energy Meter' },
-        { sym: 'earth', label: 'Earthing / Earth Pit' },
-        { sym: 'la', label: 'Lightning Arrestor' },
-      ].map((item, i) => {
-        const ly = 172 + i * 34;
-        return (
-          <g key={i}>
-            <g transform={`translate(${RX + 36}, ${ly}) scale(0.7)`}>
-              <use href={`#sym-${item.sym}`} />
+        { draw: (y: number) => <rect x={RX + 40} y={y - 9} width={44} height={18} fill="url(#pv-cells)" stroke="#0b1f4d" strokeWidth="0.8" />, label: 'PV MODULE' },
+        { draw: (y: number) => <line x1={RX + 36} y1={y} x2={RX + 92} y2={y} stroke="#dc2626" strokeWidth="2.4" />, label: 'DC CABLE +VE' },
+        { draw: (y: number) => <line x1={RX + 36} y1={y} x2={RX + 92} y2={y} stroke="#2563eb" strokeWidth="2.4" />, label: 'DC CABLE -VE' },
+        {
+          draw: (y: number) => (
+            <g>
+              <line x1={RX + 36} y1={y - 4} x2={RX + 92} y2={y - 4} stroke="#dc2626" strokeWidth="1.8" />
+              <line x1={RX + 36} y1={y} x2={RX + 92} y2={y} stroke="#eab308" strokeWidth="1.8" />
+              <line x1={RX + 36} y1={y + 4} x2={RX + 92} y2={y + 4} stroke="#2563eb" strokeWidth="1.8" />
             </g>
-            <text x={RX + 72} y={ly + 4} fontSize="11" fill="#334155">{item.label}</text>
-          </g>
-        );
-      })}
-      {/* line styles */}
-      <g transform={`translate(${RX + 12}, ${172 + 8 * 34})`}>
-        <line x1="12" y1="0" x2="48" y2="0" stroke="#dc2626" strokeWidth="3" />
-        <text x="60" y="4" fontSize="11" fill="#334155">DC Positive (+)</text>
-        <line x1="12" y1="22" x2="48" y2="22" stroke="#1f2937" strokeWidth="3" />
-        <text x="60" y="26" fontSize="11" fill="#334155">DC Negative (−)</text>
-        <line x1="12" y1="44" x2="48" y2="44" stroke="#ef4444" strokeWidth="3" />
-        <text x="60" y="48" fontSize="11" fill="#334155">AC Line</text>
-        <line x1="12" y1="66" x2="48" y2="66" stroke="#94a3b8" strokeWidth="3" />
-        <text x="60" y="70" fontSize="11" fill="#334155">AC Neutral</text>
-        <line x1="12" y1="88" x2="48" y2="88" stroke="#16a34a" strokeWidth="3" />
-        <text x="60" y="92" fontSize="11" fill="#334155">Earth Conductor</text>
-      </g>
-
-      {/* Summary */}
-      <text x={RX + 12} y={640} fontSize="14" fontWeight="bold" fill="#0f172a">SUMMARY</text>
-      <line x1={RX + 12} y1={648} x2={RX + RW - 12} y2={648} stroke="#111" strokeWidth="1" />
-      {[
-        ['Proposed Capacity', `${systemKwp.toFixed(2)} kWp`],
-        ['Total PV Modules', `${totalModules} [${totalStrings} Strings]`],
-        ['Module', `${primary.modSpec.brand} ${primary.modSpec.wattage}Wp`],
-        ['Module Type', `${primary.modSpec.cellType || 'Mono'}`],
-        ['Module Dimension', `${primary.modSpec.lengthMm} × ${primary.modSpec.widthMm} × 35 mm`],
-        ['Mounting Orientation', data.orientText],
-        ['Module Tilt Angle', data.tiltText],
-        ['Inverter', `${primary.invSpec.brand} ${primary.invSpec.model}`],
-        ['Inverter Capacity', `${totalInverterKw} kW`],
-        ['DC : AC Ratio', `${(systemKwp / totalInverterKw).toFixed(2)} : 1`],
-        ['DC String Cable', `${primary.dcStringCable}`],
-        ['DC Main Cable', `${primary.dcMainCable}`],
-        ['AC Cable', `${primary.acCable.cores} ${primary.acCable.size} ${primary.acCable.material}`],
-        ['Earthing', `${data.earthPits} Pits, 6 sq.mm Cu, <5Ω`],
-        ['Lightning Protection', data.laRequired ? 'Required (LA provided)' : 'Recommended'],
-      ].map(([k, v], i) => {
-        const sy = 672 + i * 26;
+          ),
+          label: 'AC CABLE (R-Y-B)',
+        },
+        { draw: (y: number) => <line x1={RX + 36} y1={y} x2={RX + 92} y2={y} stroke="#16a34a" strokeWidth="2" strokeDasharray="8,5" />, label: 'EARTHING CABLE' },
+        { draw: (y: number) => <line x1={RX + 36} y1={y} x2={RX + 92} y2={y} stroke="#d946ef" strokeWidth="2" strokeDasharray="10,4" />, label: 'GI EARTH STRIP' },
+        { draw: (y: number) => <g transform={`translate(${RX + 64}, ${y}) scale(0.55)`}><use href="#sym-earthpit" /></g>, label: 'EARTH PIT / EARTHING' },
+        {
+          draw: (y: number) => (
+            <g>
+              <rect x={RX + 40} y={y - 9} width={44} height={18} fill="none" stroke="#ea580c" strokeWidth="1.2" />
+              <text x={RX + 62} y={y + 4} textAnchor="middle" fontSize="9" fill="#ea580c">INV-X</text>
+            </g>
+          ),
+          label: 'INVERTER (X=NUMBER)',
+        },
+        {
+          draw: (y: number) => (
+            <g>
+              <rect x={RX + 40} y={y - 9} width={44} height={18} fill="none" stroke="#0369a1" strokeWidth="1.2" />
+              <text x={RX + 62} y={y + 4} textAnchor="middle" fontSize="9" fill="#0369a1">ACDB</text>
+            </g>
+          ),
+          label: 'FIELD ACDB / DCDB',
+        },
+        { draw: (y: number) => <image href={lightningArrestorPhoto} x={RX + 50} y={y - 15} width={22} height={30} preserveAspectRatio="xMidYMid meet" />, label: 'LA / EARTHING' },
+        { draw: (y: number) => <line x1={RX + 36} y1={y} x2={RX + 92} y2={y} stroke="#7c3aed" strokeWidth="1.6" strokeDasharray="6,4" />, label: 'WIFI / MONITORING' },
+      ].map((row, i) => {
+        const y = 364 + i * 40;
         return (
           <g key={i}>
-            <text x={RX + 12} y={sy} fontSize="11" fill="#475569">{k}</text>
-            <text x={RX + RW - 12} y={sy} textAnchor="end" fontSize="11" fontWeight="bold" fill="#0f172a">{v}</text>
-            <line x1={RX + 12} y1={sy + 7} x2={RX + RW - 12} y2={sy + 7} stroke="#e2e8f0" strokeWidth="0.6" />
+            {row.draw(y)}
+            <text x={RX + 150} y={y + 4} fontSize="11" fill="#111">{row.label}</text>
+            <line x1={RX} y1={y + 20} x2={2358} y2={y + 20} stroke="#cbd5e1" strokeWidth="0.5" />
           </g>
         );
       })}
+      <line x1={RX} y1={806} x2={2358} y2={806} stroke="#111" strokeWidth="0.9" />
 
-      {/* ── Bottom title bar ──────────────────────────────────────────── */}
-      <rect x={24} y={1410} width={2332} height={250} fill="white" stroke="#111" strokeWidth="1.4" />
-
-      {/* Big drawing title */}
-      <text x={60} y={1500} fontSize="30" fontWeight="bold" fontStyle="italic" fill="#0f172a">
-        SINGLE LINE DIAGRAM FOR ROOFTOP SOLAR POWER PLANT
-      </text>
-      <text x={60} y={1545} fontSize="18" fill="#334155">
-        TOTAL CAPACITY OF MODULES : {systemKwp.toFixed(2)} kW
-      </text>
-      <text x={60} y={1575} fontSize="18" fill="#334155">
-        TOTAL CAPACITY OF INVERTER : {totalInverterKw} kW
-      </text>
-
-      {/* Notes */}
-      <text x={60} y={1615} fontSize="11" fontWeight="bold" fill="#475569">NOTES:</text>
-      <text x={60} y={1632} fontSize="10" fill="#64748b">
-        1. ALL DIMENSIONS ARE IN MM, UNLESS OTHERWISE MENTIONED.
-      </text>
-      <text x={60} y={1648} fontSize="10" fill="#64748b">
-        2. DO NOT SCALE THE DRAWING. ONLY WRITTEN DIMENSIONS TO BE FOLLOWED.
-      </text>
-
-      {/* Project / Client / Vendor placeholder block */}
-      <g transform="translate(1180, 1420)">
-        <rect x="0" y="0" width="560" height="160" fill="none" stroke="#111" strokeWidth="1" />
-        {['PROJECT', 'CLIENT', 'SOLAR VENDOR'].map((label, i) => (
+      {/* ── Summary ──────────────────────────────────────────────────── */}
+      <text x={RX + 14} y={828} fontSize="13" fontWeight="bold" fill="#111">SUMMARY</text>
+      <line x1={RX} y1={838} x2={2358} y2={838} stroke="#111" strokeWidth="0.7" />
+      {[
+        ['PROPOSED CAPACITY', `${systemKwp.toFixed(2)} kWp`],
+        ['TOTAL NO. OF PV MODULES', `${totalModules} [${totalStrings} STRINGS]`],
+        ['PV MODULE CAPACITY', `${primary.modSpec.wattage}Wp ${(primary.modSpec.cellType || 'MONO').toUpperCase()}`],
+        ['PV MODULE MAKE', primary.modSpec.brand.toUpperCase()],
+        ['PV MODULE DIMENSION', `${primary.modSpec.lengthMm} x ${primary.modSpec.widthMm} x 35 mm`],
+        ['PV MOUNTING ORIENTATION', data.orientText],
+        ['MODULE POST TILT ANGLE', data.tiltText],
+        ['MOUNTING TABLE', data.tableText],
+        ['INVERTER', `${primary.invSpec.brand.toUpperCase()} ${primary.invSpec.model}`],
+        ['INVERTER CAPACITY', `${totalInverterKw} kW`],
+        ['DC : AC RATIO', `${(systemKwp / totalInverterKw).toFixed(2)} : 1`],
+        ['DC STRING CABLE', primary.dcStringCable],
+        ['AC CABLE', `${primary.acCable.cores} ${primary.acCable.size} ${primary.acCable.material}`],
+        ['EARTHING', `${data.earthPits} PITS, 6 SQMM CU, <5Ω`],
+      ].map(([k, v], i) => {
+        const y = 860 + i * 24;
+        return (
           <g key={i}>
-            <line x1="0" y1={(i + 1) * 40} x2="560" y2={(i + 1) * 40} stroke="#111" strokeWidth="0.8" />
-            <line x1="140" y1={i * 40} x2="140" y2={(i + 1) * 40} stroke="#111" strokeWidth="0.8" />
-            <text x="12" y={i * 40 + 25} fontSize="12" fontWeight="bold" fill="#0f172a">{label}</text>
-            {/* value area intentionally left blank to be filled later */}
+            <text x={RX + 14} y={y} fontSize="10.5" fill="#111">{k}</text>
+            <text x={RX + 214} y={y} fontSize="10.5" fill="#111">: {v}</text>
           </g>
-        ))}
-        <text x="152" y="25" fontSize="12" fill="#94a3b8" fontStyle="italic">
-          {projectName || '— to be filled —'}
-        </text>
-      </g>
+        );
+      })}
+      <line x1={RX} y1={1204} x2={2358} y2={1204} stroke="#111" strokeWidth="0.9" />
 
-      {/* Revision table */}
-      <g transform="translate(1760, 1420)">
-        <rect x="0" y="0" width="572" height="160" fill="none" stroke="#111" strokeWidth="1" />
-        {/* header */}
-        {[
-          ['REV', 0], ['DESCRIPTION', 50], ['DRAWN', 230],
-          ['CHECKED', 310], ['APPROVED', 400], ['DATE', 490],
-        ].map(([t, xoff], i) => (
+      {/* ── Approval status ──────────────────────────────────────────── */}
+      {[
+        ['FOR TENDER / CUSTOMER', false], ['FOR PRELIMINARY', false],
+        ['FOR APPROVAL', true], ['FOR REVISION', false],
+        ['FOR FABRICATION', false], ['GOOD FOR CONSTRUCTION', false],
+      ].map(([label, checked], i) => {
+        const cx = RX + 14 + (i % 2) * 196;
+        const cy = 1222 + Math.floor(i / 2) * 26;
+        return (
           <g key={i}>
-            <line x1={Number(xoff)} y1={0} x2={Number(xoff)} y2={160} stroke="#111" strokeWidth="0.8" />
-            <text x={Number(xoff) + 6} y={20} fontSize="10" fontWeight="bold" fill="#0f172a">{t}</text>
+            <rect x={cx} y={cy} width={12} height={12} fill="white" stroke={checked ? '#dc2626' : '#111'} strokeWidth="1" />
+            {checked && <path d={`M ${cx + 2} ${cy + 6} l 3.5 4 l 6 -9`} fill="none" stroke="#dc2626" strokeWidth="2" />}
+            <text x={cx + 18} y={cy + 10.5} fontSize="9.5" fill={checked ? '#dc2626' : '#111'} fontWeight={checked ? 'bold' : 'normal'}>
+              {label as string}
+            </text>
           </g>
-        ))}
-        <line x1="0" y1="30" x2="572" y2="30" stroke="#111" strokeWidth="0.8" />
-        <line x1="0" y1="60" x2="572" y2="60" stroke="#111" strokeWidth="0.8" />
-        {/* one editable revision row */}
-        <text x="6" y="50" fontSize="10" fill="#334155">00</text>
-        <text x="56" y="50" fontSize="10" fill="#334155">FOR APPROVAL</text>
-        <text x="496" y="50" fontSize="10" fill="#334155">
-          {new Date().toLocaleDateString('en-GB')}
-        </text>
-        <text x="6" y="92" fontSize="9" fill="#94a3b8">Sheet: 01 of 01</text>
-        <text x="6" y="112" fontSize="9" fill="#94a3b8">Scale: NTS</text>
-        <text x="6" y="132" fontSize="9" fill="#94a3b8">Dwg No: ___________</text>
-      </g>
+        );
+      })}
+      <line x1={RX} y1={1300} x2={2358} y2={1300} stroke="#111" strokeWidth="0.9" />
+
+      {/* ── Revision table ───────────────────────────────────────────── */}
+      {(() => {
+        const cols = [
+          ['REV.', 0], ['DESCRIPTION', 44], ['DRAWN', 160], ['CHECKED', 218], ['APPD.', 284], ['DATE', 330],
+        ] as const;
+        return (
+          <g>
+            {cols.map(([t, xo], i) => (
+              <g key={i}>
+                {i > 0 && <line x1={RX + xo} y1={1300} x2={RX + xo} y2={1378} stroke="#111" strokeWidth="0.6" />}
+                <text x={RX + xo + 5} y={1318} fontSize="9" fontWeight="bold" fill="#111">{t}</text>
+              </g>
+            ))}
+            <line x1={RX} y1={1326} x2={2358} y2={1326} stroke="#111" strokeWidth="0.6" />
+            <line x1={RX} y1={1352} x2={2358} y2={1352} stroke="#111" strokeWidth="0.6" />
+            <text x={RX + 5} y={1344} fontSize="9" fill="#111">00</text>
+            <text x={RX + 49} y={1344} fontSize="9" fill="#111">FOR APPROVAL</text>
+            <text x={RX + 334} y={1344} fontSize="8.5" fill="#111">{today}</text>
+            <line x1={RX} y1={1378} x2={2358} y2={1378} stroke="#111" strokeWidth="0.9" />
+          </g>
+        );
+      })()}
+
+      {/* ── Project / client / vendor / title rows ───────────────────── */}
+      {(() => {
+        const rows: [string, string, boolean][] = [
+          ['PROJECT:', `${systemKwp.toFixed(2)} kWp ROOFTOP SOLAR POWER SYSTEM`, true],
+          ['CLIENT:', projectName ? projectName.toUpperCase() : '', false],
+          ['SOLAR VENDOR:', '', false],
+        ];
+        const h = [44, 44, 52];
+        let y = 1378;
+        return (
+          <g>
+            {rows.map(([label, value, bold], i) => {
+              const y0 = y; y += h[i];
+              return (
+                <g key={i}>
+                  <text x={RX + 8} y={y0 + 16} fontSize="9" fontWeight="bold" fill="#64748b">{label}</text>
+                  <text x={RX + 14} y={y0 + 33} fontSize="10.5" fontWeight={bold ? 'bold' : 'normal'} fill="#111">
+                    {value}
+                  </text>
+                  <line x1={RX} y1={y} x2={2358} y2={y} stroke="#111" strokeWidth="0.8" />
+                </g>
+              );
+            })}
+            {/* TITLE row with scale / sheet sub-column (1518 → 1572) */}
+            <g>
+              <text x={RX + 8} y={1534} fontSize="9" fontWeight="bold" fill="#64748b">TITLE:</text>
+              <text x={RX + 14} y={1556} fontSize="14" fontWeight="bold" fill="#111">SINGLE LINE DIAGRAM</text>
+              <line x1={RX + 230} y1={1518} x2={RX + 230} y2={1572} stroke="#111" strokeWidth="0.6" />
+              <text x={RX + 238} y={1538} fontSize="9" fill="#64748b">SCALE: <tspan fill="#111" fontWeight="bold">NTS</tspan></text>
+              <text x={RX + 238} y={1560} fontSize="9" fill="#64748b">SHEET: <tspan fill="#111" fontWeight="bold">01 OF 01</tspan></text>
+              <line x1={RX} y1={1572} x2={2358} y2={1572} stroke="#111" strokeWidth="0.8" />
+            </g>
+            {/* DRG NO / date / rev block (1572 → frame bottom) */}
+            <g>
+              <text x={RX + 8} y={1596} fontSize="9" fontWeight="bold" fill="#64748b">DRG. NO:</text>
+              <text x={RX + 14} y={1622} fontSize="15" fontWeight="bold" fill="#111">SLD-01</text>
+              <line x1={RX + 230} y1={1572} x2={RX + 230} y2={1662} stroke="#111" strokeWidth="0.6" />
+              <text x={RX + 238} y={1600} fontSize="9" fill="#64748b">DATE: <tspan fill="#111" fontWeight="bold">{today}</tspan></text>
+              <text x={RX + 238} y={1626} fontSize="9" fill="#64748b">REV: <tspan fill="#111" fontWeight="bold">00</tspan></text>
+            </g>
+          </g>
+        );
+      })()}
+    </g>
+  );
+}
+
+function Compass({ cx, cy, r }: { cx: number; cy: number; r: number }) {
+  return (
+    <g transform={`translate(${cx}, ${cy})`}>
+      {/* 8-point rose */}
+      {[0, 45, 90, 135, 180, 225, 270, 315].map(a => (
+        <g key={a} transform={`rotate(${a})`}>
+          <path d={`M 0 ${-r} L ${r * 0.14} ${-r * 0.2} L 0 0 Z`} fill={a % 90 === 0 ? '#111' : '#94a3b8'} />
+          <path d={`M 0 ${-r} L ${-r * 0.14} ${-r * 0.2} L 0 0 Z`} fill="white" stroke="#111" strokeWidth="0.5" />
+        </g>
+      ))}
+      <text x={0} y={-r - 6} textAnchor="middle" fontSize="13" fontWeight="bold" fill="#111">N</text>
+      <text x={r + 10} y={4} textAnchor="middle" fontSize="11" fill="#111">E</text>
+      <text x={0} y={r + 14} textAnchor="middle" fontSize="11" fill="#111">S</text>
+      <text x={-r - 10} y={4} textAnchor="middle" fontSize="11" fill="#111">W</text>
+    </g>
+  );
+}
+
+// =============================================================================
+// Bottom title bar — big drawing title + total capacities + signature
+// =============================================================================
+
+function BottomTitleBar({ data }: { data: SldData }) {
+  const { systemKwp, totalInverterKw } = data;
+  return (
+    <g>
+      <rect x={22} y={1520} width={RX - 22} height={142} fill="white" stroke="#111" strokeWidth="1.2" />
+      <text x={56} y={1608} fontSize="38" fontWeight="bold" fontStyle="italic" fill="#111">
+        SINGLE LINE DIAGRAM  FOR ROOFTOP SOLAR POWER PLANT
+      </text>
+
+      <line x1={1240} y1={1520} x2={1240} y2={1662} stroke="#111" strokeWidth="0.9" />
+      <text x={1268} y={1572} fontSize="19" fontStyle="italic" fill="#111">
+        TOTAL CAPACITY OF MODULES
+        <tspan fontWeight="bold"> : {systemKwp.toFixed(2)} KW</tspan>
+      </text>
+      <text x={1268} y={1622} fontSize="19" fontStyle="italic" fill="#111">
+        TOTAL CAPACITY OF INVERTER
+        <tspan fontWeight="bold"> : {totalInverterKw} KW</tspan>
+      </text>
+
+      <line x1={1760} y1={1520} x2={1760} y2={1662} stroke="#111" strokeWidth="0.9" />
+      <text x={1864} y={1645} textAnchor="middle" fontSize="13" fontStyle="italic" fill="#111">SIGNATURE</text>
+      <line x1={1790} y1={1620} x2={1938} y2={1620} stroke="#111" strokeWidth="0.7" />
     </g>
   );
 }
