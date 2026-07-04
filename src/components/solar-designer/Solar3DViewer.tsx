@@ -1,6 +1,6 @@
 import { useRef, useMemo, useEffect, useState, Suspense } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { OrbitControls, Html, PerspectiveCamera, Environment, Sky } from '@react-three/drei';
+import { OrbitControls, Html, PerspectiveCamera, Environment, Sky, Stars } from '@react-three/drei';
 import * as THREE from 'three';
 import { Button, Slider, Typography, Space, Modal, InputNumber, Select as AntSelect } from 'antd';
 import { DesktopOutlined, CompressOutlined, EyeOutlined, EyeInvisibleOutlined, AppstoreOutlined, CompassOutlined, CaretDownOutlined } from '@ant-design/icons';
@@ -9,6 +9,7 @@ import type { PanelLayoutResult, PanelPosition } from './PanelLayoutEngine';
 import { calculateSunPosition, latlngToMeters } from './PanelLayoutEngine';
 import { calculateWireSize } from '../solar-studio/engine/WireSizeCalc';
 import { getMercatorMetersPerPixel } from '../solar-studio/utils/geometry';
+import { monthlyPoaIrradiation } from '../solar-studio/engine/EnergyYield';
 
 const { Text } = Typography;
 
@@ -34,7 +35,15 @@ function MapGroup({ children }: { children: React.ReactNode }) {
 
 // ─── Roof Geometry ────────────────────────────────────────────────────────────
 
-function RoofMesh({ section, globalCenter }: { section: RoofSection; globalCenter: { lat: number, lng: number } }) {
+function RoofMesh({
+  section,
+  globalCenter,
+  showIrradianceMap,
+}: {
+  section: RoofSection;
+  globalCenter: { lat: number; lng: number };
+  showIrradianceMap: boolean;
+}) {
   const pts = latlngToMeters(section.polygon, globalCenter);
   if (pts.length < 3) return null;
 
@@ -69,10 +78,50 @@ function RoofMesh({ section, globalCenter }: { section: RoofSection; globalCente
 
   const euler = new THREE.Euler().setFromRotationMatrix(rotMatrix);
 
+  const annualPoa = useMemo(() => {
+    const lat = globalCenter.lat;
+    return monthlyPoaIrradiation(lat, section.tiltDeg, section.azimuthDeg).reduce((s, v) => s + v, 0);
+  }, [section.tiltDeg, section.azimuthDeg, globalCenter.lat]);
+
+  const roofColor = useMemo(() => {
+    if (!showIrradianceMap) return new THREE.Color("#c2c7cd");
+
+    const lat = globalCenter.lat;
+    const optimalTilt = Math.min(Math.abs(lat), 35);
+    const bestAz = lat >= 0 ? 180 : 0;
+    const best = monthlyPoaIrradiation(lat, optimalTilt, bestAz).reduce((s, v) => s + v, 0);
+    const worst = monthlyPoaIrradiation(lat, optimalTilt, bestAz + 180).reduce((s, v) => s + v, 0);
+    const range = Math.max(1, best - worst);
+
+    const stops = [
+      [37, 99, 235],   // blue (low)
+      [124, 58, 237],  // purple
+      [234, 179, 8],   // amber
+      [249, 115, 22],  // orange
+      [239, 68, 68],   // red (high)
+    ];
+
+    const t = Math.max(0, Math.min(1, (annualPoa - worst) / range));
+    const seg = t * (stops.length - 1);
+    const i = Math.min(Math.floor(seg), stops.length - 2);
+    const f = seg - i;
+    const [r1, g1, b1] = stops[i];
+    const [r2, g2, b2] = stops[i + 1];
+
+    const rgbStr = `rgb(${Math.round(r1 + (r2 - r1) * f)},${Math.round(g1 + (g2 - g1) * f)},${Math.round(b1 + (b2 - b1) * f)})`;
+    return new THREE.Color(rgbStr);
+  }, [showIrradianceMap, annualPoa, globalCenter.lat]);
+
   return (
     <group rotation={[euler.x, euler.y, euler.z]}>
       <mesh geometry={roofGeo} castShadow receiveShadow position={[0, 0, 0]}>
-        <meshStandardMaterial color="#c2c7cd" roughness={0.9} metalness={0.1} />
+        <meshStandardMaterial 
+          color={roofColor} 
+          emissive={showIrradianceMap ? roofColor : new THREE.Color("#000000")}
+          emissiveIntensity={showIrradianceMap ? 0.95 : 0}
+          roughness={showIrradianceMap ? 0.6 : 0.9} 
+          metalness={showIrradianceMap ? 0.2 : 0.1} 
+        />
       </mesh>
       
       {/* Parapet Wall - slightly taller but inset? for now just a thick border */}
@@ -164,6 +213,18 @@ function SolarPanel({ panel, pw, ph, showShading, tiltDeg, azimuthDeg, onClick }
     return new THREE.Color('#000000');
   }, [showShading, panel.shadingPercent]);
 
+  const emissiveColor = useMemo(() => {
+    if (hovered) return new THREE.Color('#fbbf24');
+    if (showShading) return baseColor;
+    return new THREE.Color('#000000');
+  }, [hovered, showShading, baseColor]);
+
+  const emissiveIntensity = useMemo(() => {
+    if (hovered) return 0.2;
+    if (showShading) return 0.85;
+    return 0;
+  }, [hovered, showShading]);
+
   // Height above the roof plane
   const mountHeight = 0.15; 
   
@@ -215,8 +276,8 @@ function SolarPanel({ panel, pw, ph, showShading, tiltDeg, azimuthDeg, onClick }
             metalness={0.6}
             roughness={0.1}
             clearcoat={1.0}
-            emissive={hovered ? new THREE.Color('#fbbf24') : new THREE.Color(0, 0, 0)}
-            emissiveIntensity={hovered ? 0.2 : 0}
+            emissive={emissiveColor}
+            emissiveIntensity={emissiveIntensity}
           />
         </mesh>
 
@@ -247,7 +308,7 @@ function SolarPanel({ panel, pw, ph, showShading, tiltDeg, azimuthDeg, onClick }
 
 // ─── Sun Sphere ───────────────────────────────────────────────────────────────
 
-function SunLight({ hour, date }: { hour: number; date: Date }) {
+function SunLight({ hour, date, isRaining }: { hour: number; date: Date; isRaining: boolean }) {
   const lightRef = useRef<THREE.DirectionalLight>(null!);
   const [target] = useState(() => new THREE.Object3D());
 
@@ -277,7 +338,8 @@ function SunLight({ hour, date }: { hour: number; date: Date }) {
     }
   });
 
-  const intensity = sunPos.y > 0 ? Math.min(sunPos.y / 10, 1) * 2.5 : 0;
+  const baseIntensity = sunPos.y > 0 ? Math.min(sunPos.y / 10, 1) * 2.5 : 0;
+  const intensity = isRaining ? baseIntensity * 0.15 : baseIntensity;
 
   return (
     <>
@@ -289,13 +351,95 @@ function SunLight({ hour, date }: { hour: number; date: Date }) {
         shadow-mapSize={[4096, 4096]}
         shadow-bias={-0.0005}
       />
-      {sunPos.y > 0 && (
+      {sunPos.y > 0 && !isRaining && (
         <mesh position={sunPos}>
           <sphereGeometry args={[2.5, 32, 32]} />
           <meshBasicMaterial color="#fbbf24" />
         </mesh>
       )}
     </>
+  );
+}
+
+// ─── Rain Particle System ──────────────────────────────────────────────────────
+
+function Rain() {
+  const count = 12000;
+  const pointsRef = useRef<THREE.Points>(null!);
+
+  // Create initial positions and velocities
+  const [positions, velocities] = useMemo(() => {
+    const pos = new Float32Array(count * 3);
+    const vels = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      // Spread across a 120x120 area, up to 60m height
+      pos[i * 3] = (Math.random() - 0.5) * 120;     // X
+      pos[i * 3 + 1] = Math.random() * 60;         // Y
+      pos[i * 3 + 2] = (Math.random() - 0.5) * 120; // Z
+      vels[i] = 20 + Math.random() * 15;            // speed: 20m/s to 35m/s
+    }
+    return [pos, vels];
+  }, []);
+
+  useFrame((state, delta) => {
+    if (!pointsRef.current) return;
+    const geo = pointsRef.current.geometry;
+    const posAttr = geo.getAttribute('position') as THREE.BufferAttribute;
+    const arr = posAttr.array as Float32Array;
+
+    // We want to limit delta to avoid giant jumps on tab unfocus
+    const dt = Math.min(delta, 0.1);
+
+    for (let i = 0; i < count; i++) {
+      // Fall down
+      arr[i * 3 + 1] -= velocities[i] * dt;
+      // Add a bit of wind drift (slanted rain looks way more realistic!)
+      arr[i * 3] += 1.5 * dt; // slight drift in +X
+
+      // Reset when it goes below the ground (Y < 0)
+      if (arr[i * 3 + 1] < 0) {
+        arr[i * 3] = (Math.random() - 0.5) * 120;
+        arr[i * 3 + 1] = 60 + Math.random() * 5; // Start slightly above the top
+        arr[i * 3 + 2] = (Math.random() - 0.5) * 120;
+      }
+    }
+    posAttr.needsUpdate = true;
+  });
+
+  // Create a texture for realistic rain drop (a small vertical line)
+  const rainTexture = useMemo(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 16;
+    canvas.height = 32;
+    const ctx = canvas.getContext('2d')!;
+    // Draw a vertical gradient line
+    const grad = ctx.createLinearGradient(8, 0, 8, 32);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.05)');
+    grad.addColorStop(0.5, 'rgba(156, 186, 214, 0.7)');
+    grad.addColorStop(1, 'rgba(255, 255, 255, 0.1)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(7, 0, 2, 32);
+    const tex = new THREE.CanvasTexture(canvas);
+    return tex;
+  }, []);
+
+  return (
+    <points ref={pointsRef}>
+      <bufferGeometry>
+        <bufferAttribute
+          attach="attributes-position"
+          args={[positions, 3]}
+        />
+      </bufferGeometry>
+      <pointsMaterial
+        map={rainTexture}
+        size={0.8}
+        transparent
+        opacity={0.65}
+        depthWrite={false}
+        blending={THREE.AdditiveBlending}
+      />
+    </points>
   );
 }
 
@@ -370,6 +514,13 @@ export default function Solar3DViewer({
   const [activeDate, setActiveDate] = useState<Date>(sunDate || new Date());
   const [viewMode, setViewMode] = useState<'perspective' | 'top'>('perspective');
   const [showHouse, setShowHouse] = useState(true);
+  const [localShowShading, setLocalShowShading] = useState(showShading);
+  const [showIrradianceMap, setShowIrradianceMap] = useState(false);
+  const [isRaining, setIsRaining] = useState(false);
+
+  useEffect(() => {
+    setLocalShowShading(showShading);
+  }, [showShading]);
 
   // WireSize Calculator State
   const [isWireSizeModalOpen, setIsWireSizeModalOpen] = useState(false);
@@ -407,6 +558,26 @@ export default function Solar3DViewer({
     return { lat, lng };
   }, [roofSections]);
 
+  const sunPosVector = useMemo(() => {
+    const pos = calculateSunPosition(activeDate, hour);
+    const el = (pos.elevationDeg * Math.PI) / 180;
+    const az = (pos.azimuthDeg * Math.PI) / 180;
+    const r = 80;
+    return new THREE.Vector3(
+      r * Math.cos(el) * Math.sin(az),
+      r * Math.sin(el),
+      -r * Math.cos(el) * Math.cos(az)
+    );
+  }, [hour, activeDate]);
+
+  const elevation = useMemo(() => {
+    return calculateSunPosition(activeDate, hour).elevationDeg;
+  }, [hour, activeDate]);
+
+  const isDay = useMemo(() => {
+    return elevation > -0.5;
+  }, [elevation]);
+
   const cameraPos: [number, number, number] = viewMode === 'top' ? [0, 40, 0.1] : [15, 25, 30];
 
   const setDatePreset = (preset: 'today' | 'winter' | 'summer') => {
@@ -436,6 +607,17 @@ export default function Solar3DViewer({
           <Button size="small" onClick={() => setShowHouse(h => !h)}>
             {showHouse ? 'Hide House' : 'Show House'}
           </Button>
+          <Button 
+            size="small" 
+            style={{
+              background: isRaining ? '#3b82f6' : 'transparent',
+              color: isRaining ? '#ffffff' : 'inherit',
+              border: isRaining ? 'none' : '1px solid #d9d9d9',
+            }}
+            onClick={() => setIsRaining(!isRaining)}
+          >
+            {isRaining ? 'Clear Sky ☀️' : 'Simulate Rain 🌧️'}
+          </Button>
         </div>
       </div>
 
@@ -454,12 +636,84 @@ export default function Solar3DViewer({
         >
           WireSize Calculator
         </Button>
-        <Button className="bg-[#3D4044] border-0 text-white font-medium hover:bg-[#4E5155] shadow-lg flex items-center justify-center h-10 w-44 rounded-md">
+        <Button 
+          className="font-medium shadow-lg flex items-center justify-center h-10 w-44 rounded-md border-0"
+          style={{
+            background: showIrradianceMap ? '#f59e0b' : '#3D4044',
+            color: showIrradianceMap ? '#0f1117' : '#ffffff',
+          }}
+          onClick={() => {
+            setShowIrradianceMap(!showIrradianceMap);
+          }}
+        >
           Irradiance Map
         </Button>
-        <Button className="bg-[#3D4044] border-0 text-white font-medium hover:bg-[#4E5155] shadow-lg flex items-center justify-center h-10 w-44 rounded-md">
+        <Button 
+          className="font-medium shadow-lg flex items-center justify-center h-10 w-44 rounded-md border-0"
+          style={{
+            background: localShowShading ? '#f59e0b' : '#3D4044',
+            color: localShowShading ? '#0f1117' : '#ffffff',
+          }}
+          onClick={() => {
+            setLocalShowShading(!localShowShading);
+          }}
+        >
           Solar Access
         </Button>
+      </div>
+
+      {/* Floating Legends */}
+      <div className="absolute top-44 right-4 z-10 flex flex-col gap-3">
+        {showIrradianceMap && (
+          <div className="bg-black/90 text-white rounded-xl p-4 text-xs shadow-2xl border border-neutral-800 w-48 animate-fade-in">
+            <div className="font-bold text-orange-400 mb-2 border-b border-neutral-800 pb-1">
+              ☀ Roof Irradiance (kWh/m²/yr)
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center gap-2">
+                <div className="w-3.5 h-3.5 rounded bg-[#ef4444]" />
+                <span>Excellent (&gt;2000)</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-3.5 h-3.5 rounded bg-[#f97316]" />
+                <span>Very Good (1700-2000)</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-3.5 h-3.5 rounded bg-[#eab308]" />
+                <span>Good (1400-1700)</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-3.5 h-3.5 rounded bg-[#7c3aed]" />
+                <span>Moderate (1000-1400)</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-3.5 h-3.5 rounded bg-[#2563eb]" />
+                <span>Low (&lt;1000)</span>
+              </div>
+            </div>
+          </div>
+        )}
+        {localShowShading && (
+          <div className="bg-black/90 text-white rounded-xl p-4 text-xs shadow-2xl border border-neutral-800 w-48 animate-fade-in">
+            <div className="font-bold text-yellow-500 mb-2 border-b border-neutral-800 pb-1">
+              ⚡ Solar Access / Shading
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center gap-2">
+                <div className="w-3.5 h-3.5 rounded bg-[#4ade80]" />
+                <span>&lt; 10% Shading (Excellent)</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-3.5 h-3.5 rounded bg-[#fbbf24]" />
+                <span>10% - 25% Shading (Moderate)</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-3.5 h-3.5 rounded bg-[#ef4444]" />
+                <span>&gt; 25% Shading (Poor)</span>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-10 w-[400px]">
@@ -513,15 +767,53 @@ export default function Solar3DViewer({
 
       <Canvas shadows dpr={[1, 2]} gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping }}>
         <Environment preset="city" />
-        <Sky sunPosition={[-1, 0, 1]} inclination={0.2} azimuth={0.25} rayleigh={1.5} turbidity={5} mieCoefficient={0.005} />
+        {isDay ? (
+          <Sky 
+            sunPosition={isRaining ? [0, -10, 0] : [sunPosVector.x, sunPosVector.y, sunPosVector.z]} 
+            inclination={0.2} 
+            azimuth={0.25} 
+            rayleigh={isRaining ? 8 : (elevation < 8 ? 3 : 1.5)} 
+            turbidity={isRaining ? 20 : (elevation < 8 ? 12 : 5)} 
+            mieCoefficient={isRaining ? 0.05 : 0.005} 
+          />
+        ) : (
+          !isRaining && <Stars radius={300} depth={60} count={4000} factor={6} saturation={0} fade speed={0.5} />
+        )}
         <PerspectiveCamera makeDefault fov={45} position={cameraPos} />
         <OrbitControls ref={controlsRef} enablePan enableZoom enableRotate maxPolarAngle={Math.PI / 2 - 0.05} minDistance={20} maxDistance={150} />
-        <ambientLight intensity={0.4} />
-        <SunLight hour={hour} date={activeDate} />
+        {isDay ? (
+          isRaining ? (
+            <>
+              <ambientLight intensity={0.25} color="#7f8c9d" />
+              <hemisphereLight color="#7f8c9d" groundColor="#334155" intensity={0.2} />
+            </>
+          ) : (
+            <ambientLight intensity={0.4} />
+          )
+        ) : (
+          isRaining ? (
+            <>
+              <ambientLight intensity={0.12} color="#0f172a" />
+              <hemisphereLight color="#0f172a" groundColor="#020617" intensity={0.15} />
+            </>
+          ) : (
+            <>
+              <ambientLight intensity={0.2} color="#1e293b" />
+              <hemisphereLight color="#1e293b" groundColor="#0f172a" intensity={0.3} />
+            </>
+          )
+        )}
+        <SunLight hour={hour} date={activeDate} isRaining={isRaining} />
+        {isRaining && <Rain />}
         <Suspense fallback={null}>
           <MapGroup>
             {roofSections.map(section => (
-              <RoofMesh key={section.id} section={section} globalCenter={globalCenter} />
+              <RoofMesh 
+                key={section.id} 
+                section={section} 
+                globalCenter={globalCenter} 
+                showIrradianceMap={showIrradianceMap}
+              />
             ))}
             {showHouse && roofSections.map(section => (
               <HouseBody key={`house-${section.id}`} section={section} globalCenter={globalCenter} />
@@ -532,7 +824,7 @@ export default function Solar3DViewer({
                 panel={panel}
                 pw={panelWidthM}
                 ph={panelHeightM}
-                showShading={showShading}
+                showShading={localShowShading}
                 tiltDeg={roofSections[0]?.tiltDeg || 0}
                 azimuthDeg={roofSections[0]?.azimuthDeg || 0}
                 onClick={onPanelClick}

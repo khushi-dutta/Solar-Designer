@@ -232,6 +232,7 @@ export default function ThreeJSView() {
   const controlsRef = useRef<any>(null);
   const [hour, setHour] = useState(12);
   const [cameraAzimuth, setCameraAzimuth] = useState(0);
+  const [isRaining, setIsRaining] = useState(false);
 
   const moduleStringColorMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -283,9 +284,28 @@ export default function ThreeJSView() {
           onChange={e => setHour(Number(e.target.value))}
           style={{ width: 200, accentColor: '#f59e0b' }} />
         <span>6 PM</span>
-        <span style={{ color: '#f59e0b', fontWeight: 600 }}>
+        <span style={{ color: '#f59e0b', fontWeight: 600, marginRight: 8 }}>
           {hour < 12 ? `${hour} AM` : hour === 12 ? '12 PM' : `${hour - 12} PM`}
         </span>
+        <button
+          onClick={() => setIsRaining(!isRaining)}
+          style={{
+            background: isRaining ? '#2563eb' : '#2a2d3a',
+            border: 'none',
+            borderRadius: 6,
+            padding: '6px 12px',
+            color: '#ffffff',
+            cursor: 'pointer',
+            fontSize: 11,
+            fontWeight: 500,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 4,
+            transition: 'background 0.2s',
+          }}
+        >
+          {isRaining ? 'Clear Sky ☀️' : 'Simulate Rain 🌧️'}
+        </button>
       </div>
 
       {/* Recenter button */}
@@ -391,7 +411,7 @@ export default function ThreeJSView() {
       <Canvas shadows="soft" dpr={[1, 2]}
         gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping }}>
         <Suspense fallback={null}>
-          <DynamicSky store={store} />
+          <DynamicSky store={store} isRaining={isRaining} />
           <SceneEnvironment store={store} />
           <PerspectiveCamera makeDefault fov={45} position={[20, 25, 30]} />
           <OrbitControls 
@@ -422,8 +442,9 @@ export default function ThreeJSView() {
               TWO: THREE.TOUCH.DOLLY_PAN
             }}
           />
-          <DynamicLighting store={store} />
-          <SunLight store={store} />
+          <DynamicLighting store={store} isRaining={isRaining} />
+          <SunLight store={store} isRaining={isRaining} />
+          {isRaining && <Rain />}
 
           {/* Ground */}
           <Suspense fallback={null}>
@@ -611,7 +632,7 @@ function sunDirectionFromSim(sim: any): THREE.Vector3 {
  * the scene background fades through dusk colours to near-black and a starfield
  * fades in, giving a believable 24-hour day/night cycle.
  */
-function DynamicSky({ store }: { store: any }) {
+function DynamicSky({ store, isRaining }: { store: any; isRaining: boolean }) {
   const sim = store.sunSimulation;
   const { scene } = useThree();
 
@@ -624,42 +645,47 @@ function DynamicSky({ store }: { store: any }) {
   // Drive the scene background colour so the whole view (incl. areas outside the
   // sky dome) reflects time of day: blue day → orange dusk → black night.
   useEffect(() => {
-    const day = new THREE.Color('#87b9e6');     // clear daytime blue
-    const dusk = new THREE.Color('#ff6a3d');     // sunset orange-red
+    const day = isRaining ? new THREE.Color('#475569') : new THREE.Color('#87b9e6');     // clear daytime blue or overcast gray
+    const dusk = isRaining ? new THREE.Color('#334155') : new THREE.Color('#ff6a3d');     // sunset orange-red
     const night = new THREE.Color('#05070f');    // near-black night
 
     let target: THREE.Color;
-    if (elevation > 10) {
-      target = day;
-    } else if (elevation > 0) {
-      // Sun low: blend from dusk orange (0°) to day blue (10°).
-      target = dusk.clone().lerp(day, elevation / 10);
-    } else if (elevation > -8) {
-      // Twilight: dusk orange fading to night as the sun sinks below horizon.
-      target = night.clone().lerp(dusk, (elevation + 8) / 8);
+    if (isRaining) {
+      target = elevation > -6 ? day : night;
     } else {
-      target = night;
+      if (elevation > 10) {
+        target = day;
+      } else if (elevation > 0) {
+        // Sun low: blend from dusk orange (0°) to day blue (10°).
+        target = dusk.clone().lerp(day, elevation / 10);
+      } else if (elevation > -8) {
+        // Twilight: dusk orange fading to night as the sun sinks below horizon.
+        target = night.clone().lerp(dusk, (elevation + 8) / 8);
+      } else {
+        target = night;
+      }
     }
 
     scene.background = target;
     scene.fog = new THREE.Fog(target, 120, 600);
     return () => { scene.fog = null; };
-  }, [scene, elevation]);
+  }, [scene, elevation, isRaining]);
 
   return (
     <>
-      {isDay && (
+      {isDay ? (
         <Sky
           distance={450000}
-          sunPosition={[sunDir.x, sunDir.y, sunDir.z]}
+          sunPosition={isRaining ? [0, -10, 0] : [sunDir.x, sunDir.y, sunDir.z]}
           // Hazier/redder scattering when the sun is low for a warm sunset.
-          turbidity={elevation < 8 ? 12 : 4}
-          rayleigh={elevation < 8 ? 3 : 1}
-          mieCoefficient={0.005}
+          turbidity={isRaining ? 20 : (elevation < 8 ? 12 : 4)}
+          rayleigh={isRaining ? 8 : (elevation < 8 ? 3 : 1)}
+          mieCoefficient={isRaining ? 0.05 : 0.005}
           mieDirectionalG={0.8}
         />
+      ) : (
+        !isRaining && <Stars radius={300} depth={60} count={4000} factor={6} saturation={0} fade speed={0.5} />
       )}
-      {!isDay && <Stars radius={300} depth={60} count={4000} factor={6} saturation={0} fade speed={0.5} />}
     </>
   );
 }
@@ -669,11 +695,21 @@ function DynamicSky({ store }: { store: any }) {
  * shadows readable without washing them out, and at night drops to a faint
  * cool moonlight so the scene reads as dark but not pure black.
  */
-function DynamicLighting({ store }: { store: any }) {
+function DynamicLighting({ store, isRaining }: { store: any; isRaining: boolean }) {
   const sim = store.sunSimulation;
   const elevation = sim?.enabled ? (sim.sunElevation ?? 45) : 45;
 
   const { ambient, skyColor, groundColor, hemiIntensity } = useMemo(() => {
+    if (isRaining) {
+      if (elevation > -0.5) {
+        // Day rain: overcast gray
+        return { ambient: 0.25, skyColor: '#7f8c9d', groundColor: '#334155', hemiIntensity: 0.2 };
+      } else {
+        // Night rain: dark stormy blue-gray
+        return { ambient: 0.12, skyColor: '#0f172a', groundColor: '#020617', hemiIntensity: 0.15 };
+      }
+    }
+
     if (elevation > 10) {
       return { ambient: 0.4, skyColor: '#bfe3ff', groundColor: '#8a8170', hemiIntensity: 0.5 };
     }
@@ -691,21 +727,103 @@ function DynamicLighting({ store }: { store: any }) {
       // Twilight fading toward night.
       const t = (elevation + 8) / 8; // 1 at horizon → 0 at -8°
       return {
-        ambient: 0.06 + 0.14 * t,
-        skyColor: '#3a4a6b',
-        groundColor: '#1a1f2e',
-        hemiIntensity: 0.15 + 0.15 * t,
+        ambient: 0.2 + 0.05 * t,
+        skyColor: '#2d3748',
+        groundColor: '#1a202c',
+        hemiIntensity: 0.25 + 0.05 * t,
       };
     }
-    // Night: faint cool moonlight.
-    return { ambient: 0.06, skyColor: '#1a2540', groundColor: '#0a0e1a', hemiIntensity: 0.12 };
-  }, [elevation]);
+    // Night: faint cool moonlight, but keeping the model readable.
+    return { ambient: 0.2, skyColor: '#1e293b', groundColor: '#0f172a', hemiIntensity: 0.25 };
+  }, [elevation, isRaining]);
 
   return (
     <>
       <ambientLight intensity={ambient} />
       <hemisphereLight color={skyColor} groundColor={groundColor} intensity={hemiIntensity} />
     </>
+  );
+}
+
+// ─── Rain Particle System ──────────────────────────────────────────────────────
+
+function Rain() {
+  const count = 12000;
+  const pointsRef = useRef<THREE.Points>(null!);
+
+  // Create initial positions and velocities
+  const [positions, velocities] = useMemo(() => {
+    const pos = new Float32Array(count * 3);
+    const vels = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      // Spread across a 120x120 area, up to 60m height
+      pos[i * 3] = (Math.random() - 0.5) * 120;     // X
+      pos[i * 3 + 1] = Math.random() * 60;         // Y
+      pos[i * 3 + 2] = (Math.random() - 0.5) * 120; // Z
+      vels[i] = 20 + Math.random() * 15;            // speed: 20m/s to 35m/s
+    }
+    return [pos, vels];
+  }, []);
+
+  useFrame((state, delta) => {
+    if (!pointsRef.current) return;
+    const geo = pointsRef.current.geometry;
+    const posAttr = geo.getAttribute('position') as THREE.BufferAttribute;
+    const arr = posAttr.array as Float32Array;
+
+    // We want to limit delta to avoid giant jumps on tab unfocus
+    const dt = Math.min(delta, 0.1);
+
+    for (let i = 0; i < count; i++) {
+      // Fall down
+      arr[i * 3 + 1] -= velocities[i] * dt;
+      // Add a bit of wind drift (slanted rain looks way more realistic!)
+      arr[i * 3] += 1.5 * dt; // slight drift in +X
+
+      // Reset when it goes below the ground (Y < 0)
+      if (arr[i * 3 + 1] < 0) {
+        arr[i * 3] = (Math.random() - 0.5) * 120;
+        arr[i * 3 + 1] = 60 + Math.random() * 5; // Start slightly above the top
+        arr[i * 3 + 2] = (Math.random() - 0.5) * 120;
+      }
+    }
+    posAttr.needsUpdate = true;
+  });
+
+  // Create a texture for realistic rain drop (a small vertical line)
+  const rainTexture = useMemo(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 16;
+    canvas.height = 32;
+    const ctx = canvas.getContext('2d')!;
+    // Draw a vertical gradient line
+    const grad = ctx.createLinearGradient(8, 0, 8, 32);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.05)');
+    grad.addColorStop(0.5, 'rgba(156, 186, 214, 0.7)');
+    grad.addColorStop(1, 'rgba(255, 255, 255, 0.1)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(7, 0, 2, 32);
+    const tex = new THREE.CanvasTexture(canvas);
+    return tex;
+  }, []);
+
+  return (
+    <points ref={pointsRef}>
+      <bufferGeometry>
+        <bufferAttribute
+          attach="attributes-position"
+          args={[positions, 3]}
+        />
+      </bufferGeometry>
+      <pointsMaterial
+        map={rainTexture}
+        size={0.8}
+        transparent
+        opacity={0.65}
+        depthWrite={false}
+        blending={THREE.AdditiveBlending}
+      />
+    </points>
   );
 }
 
