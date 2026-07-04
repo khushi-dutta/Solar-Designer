@@ -101,7 +101,7 @@
 
 /* ─── Navbar ─── */
 .lp-nav {
-  position: fixed;
+  position: absolute;
   top: 0;
   left: 0;
   right: 0;
@@ -203,10 +203,10 @@
 
 .lp-hero-pocket {
   font-family: 'Syne', 'Outfit', sans-serif;
-  font-size: min(21vw, 32vh);
+  font-size: clamp(48px, 11.5vw, 155px);
   font-weight: 900;
   line-height: 0.88;
-  letter-spacing: -0.06em;
+  letter-spacing: -0.05em;
   color: #111;
 }
 
@@ -246,31 +246,79 @@
   transform: rotateX(2deg) translateY(6px) scale(0.98);
 }
 
-.lp-macbook-frame {
-  background: #11151c;
-  border-radius: 16px;
-  border: 1px solid rgba(255,255,255,0.15);
-  box-shadow: 0 50px 100px -20px rgba(15,20,40,0.45), 0 30px 60px -30px rgba(0,0,0,0.6);
-  overflow: hidden;
+/* Photorealistic iPad Pro Tablet Mockup */
+.lp-tablet-chassis {
+  position: relative;
+  background: #0e1118;
+  border-radius: 40px;
+  padding: 18px;
+  border: 4px solid #383f4d;
+  box-shadow: 
+    0 0 0 2px #191e29,
+    0 35px 80px -15px rgba(0, 0, 0, 0.65),
+    0 60px 140px -30px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 2px #000;
+  transition: all 500ms cubic-bezier(0.16, 1, 0.3, 1);
 }
-
-.lp-macbook-topbar {
+.lp-tablet-camera {
+  position: absolute;
+  top: 7px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #070a10;
+  border: 1px solid rgba(255,255,255,0.15);
+  box-shadow: inset 0 0 2px #000;
+  z-index: 30;
+}
+.lp-tablet-screen-wrap {
+  position: relative;
+  border-radius: 24px;
+  overflow: hidden;
+  background: #0a0c10;
+  border: 1px solid rgba(255,255,255,0.1);
+  box-shadow: 0 0 25px rgba(0,0,0,0.5);
+}
+.lp-tablet-topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 12px 20px;
-  background: #181d26;
+  background: linear-gradient(to right, #151922, #181d26);
   border-bottom: 1px solid rgba(255,255,255,0.08);
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
 }
-.lp-macbook-dots { display: flex; gap: 8px; }
-.lp-macbook-dots span { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
-.lp-macbook-title { font-size: 12px; font-weight: 600; color: rgba(255,255,255,0.6); letter-spacing: 0.05em; }
-.lp-macbook-status { font-size: 11px; font-weight: 700; color: #10B981; letter-spacing: 0.1em; }
+.lp-tablet-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lp-tablet-icon {
+  font-size: 13px;
+  background: #7C83FD;
+  color: #fff;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.lp-tablet-app-name {
+  font-family: 'Syne', 'Outfit', sans-serif;
+  font-size: 13px;
+  font-weight: 800;
+  color: #fff;
+}
+.lp-tablet-title { font-size: 12px; font-weight: 600; color: rgba(255,255,255,0.7); letter-spacing: 0.04em; }
+.lp-tablet-status { font-size: 11px; font-weight: 700; color: #10B981; letter-spacing: 0.1em; background: rgba(16,185,129,0.12); padding: 4px 10px; border-radius: 12px; border: 1px solid rgba(16,185,129,0.25); }
 
-.lp-macbook-screen {
+.lp-tablet-screen {
   position: relative;
   width: 100%;
-  aspect-ratio: 16 / 9;
+  aspect-ratio: 16 / 10;
   background: #0a0c10;
   overflow: hidden;
 }
@@ -279,7 +327,14 @@
   height: 100%;
   object-fit: cover;
   object-position: top center;
-  opacity: 0.92;
+  opacity: 0.95;
+}
+.lp-tablet-homebar {
+  width: 140px;
+  height: 4px;
+  background: rgba(255,255,255,0.35);
+  border-radius: 2px;
+  margin: 10px auto 0 auto;
 }
 
 /* Floating Telemetry Overlay inside Device */
@@ -344,8 +399,6 @@
   padding: 40px 0;
   background: #ffffff;
   overflow: hidden;
-  border-top: 1px solid #f0f0f0;
-  border-bottom: 1px solid #f0f0f0;
   position: relative;
   z-index: 20;
 }
@@ -383,9 +436,10 @@
 }
 .lp-why-grid {
   display: grid;
-  grid-template-columns: 5fr 7fr;
-  gap: 64px;
-  align-items: center;
+  grid-template-columns: 1fr 1fr;
+  gap: 48px;
+  align-items: start;
+  position: relative;
 }
 @media (max-width: 1024px) {
   .lp-why-grid { grid-template-columns: 1fr; gap: 40px; }
@@ -439,39 +493,257 @@
   margin-top: 8px;
 }
 
-/* Interactive Visual Mockup Box */
-.lp-why-card-mockup {
-  background: #0f141d;
+/* Photorealistic Apple iPhone 16 Pro Max Mockup */
+.lp-why-visual-col {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  position: sticky;
+  top: 100px;
+  align-self: start;
+  padding: 10px 0;
+}
+.lp-iphone-chassis {
+  position: relative;
+  width: 295px;
+  height: 605px;
+  background: #11141a;
+  border-radius: 54px;
+  padding: 12px;
+  box-shadow: 
+    0 0 0 2px #4a505c,
+    0 0 0 4px #1a1e26,
+    0 25px 60px -15px rgba(0, 0, 0, 0.5),
+    0 50px 100px -25px rgba(0, 0, 0, 0.35);
+  transition: transform 600ms cubic-bezier(0.16, 1, 0.3, 1);
+  flex-shrink: 0;
+}
+.lp-iphone-chassis:hover {
+  transform: translateY(-6px) scale(1.015);
+}
+.lp-iphone-glass {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: #090c13;
+  border-radius: 42px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08);
+}
+/* iOS Status Bar */
+.lp-ios-statusbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 22px 8px 22px;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+  z-index: 50;
+  position: relative;
+}
+.lp-ios-island {
+  position: absolute;
+  top: 11px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 92px;
+  height: 26px;
+  background: #000000;
   border-radius: 16px;
-  border: 1px solid rgba(255,255,255,0.1);
-  box-shadow: 0 40px 80px -15px rgba(0,0,0,0.3);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 8px;
+  box-shadow: 0 0 0 1px rgba(255,255,255,0.05);
+}
+.lp-ios-cam {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #0d1a2d;
+  border: 1px solid rgba(255,255,255,0.15);
+}
+.lp-ios-icons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+.lp-ios-battery { font-size: 10px; letter-spacing: -1px; }
+
+/* Mobile App Interface */
+.lp-app-interface {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 14px 14px 14px;
+  gap: 12px;
   overflow: hidden;
 }
-.lp-why-card-header {
-  display: flex; justify-content: space-between; align-items: center;
-  padding: 16px 24px; background: #161c27; border-bottom: 1px solid rgba(255,255,255,0.08);
+.lp-app-nav {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 6px;
 }
-.lp-why-card-title { display: flex; align-items: center; gap: 10px; color: #fff; font-size: 13px; font-weight: 600; }
-.lp-status-dot { width: 8px; height: 8px; border-radius: 50%; background: #10B981; box-shadow: 0 0 10px #10B981; }
-.lp-why-card-tag { font-size: 10px; font-weight: 700; color: #FFB800; letter-spacing: 0.15em; }
-
-.lp-why-card-body { position: relative; width: 100%; aspect-ratio: 16 / 10; overflow: hidden; }
-.lp-why-img { width: 100%; height: 100%; object-fit: cover; opacity: 0.85; transition: transform 700ms cubic-bezier(0.16, 1, 0.3, 1); }
-.lp-why-card-mockup:hover .lp-why-img { transform: scale(1.04); }
-
-.lp-why-overlay-panel {
-  position: absolute;
-  bottom: 0; left: 0; right: 0;
-  background: linear-gradient(to top, rgba(10,12,18,0.95) 40%, rgba(10,12,18,0.7) 80%, transparent);
-  padding: 32px 24px 24px 24px;
+.lp-app-brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: 'Syne', 'Outfit', sans-serif;
+  font-size: 14px;
+  font-weight: 800;
   color: #fff;
 }
-.lp-why-overlay-title { font-family: 'Syne', sans-serif; font-size: 22px; font-weight: 800; margin-bottom: 6px; }
-.lp-why-overlay-desc { font-size: 14px; color: rgba(255,255,255,0.7); line-height: 1.5; margin-bottom: 20px; }
-.lp-why-metrics-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; border-top: 1px solid rgba(255,255,255,0.12); pt: 16px; }
-.lp-why-metric { display: flex; flex-direction: column; gap: 2px; }
-.lwm-label { font-size: 9px; font-weight: 700; color: rgba(255,255,255,0.45); letter-spacing: 0.15em; }
-.lwm-val { font-size: 13px; font-weight: 700; color: #fff; }
+.lp-app-logo {
+  font-size: 14px;
+  background: #7C83FD;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.lp-app-pill {
+  font-size: 9px;
+  font-weight: 700;
+  color: #10B981;
+  background: rgba(16,185,129,0.15);
+  padding: 3px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(16,185,129,0.3);
+}
+
+/* App Interactive Viewport */
+.lp-app-viewport {
+  position: relative;
+  width: 100%;
+  height: 210px;
+  border-radius: 20px;
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,0.1);
+  background: #131824;
+  flex-shrink: 0;
+}
+.lp-app-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.lp-app-hud {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+}
+.lp-hud-chip {
+  font-size: 9px;
+  font-weight: 700;
+  background: rgba(10,14,23,0.85);
+  color: #fff;
+  padding: 4px 8px;
+  border-radius: 6px;
+  backdrop-filter: blur(4px);
+  border: 1px solid rgba(255,255,255,0.15);
+}
+.lp-hud-chip--green {
+  background: rgba(16,185,129,0.85);
+  border-color: #10B981;
+}
+
+/* iOS Sliding Bottom Sheet Card */
+.lp-app-sheet {
+  flex: 1;
+  background: #161b26;
+  border-radius: 24px;
+  border: 1px solid rgba(255,255,255,0.08);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 -10px 25px rgba(0,0,0,0.3);
+  animation: sheetSlideUp 350ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes sheetSlideUp {
+  from { opacity: 0; transform: translateY(15px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.lp-sheet-handle {
+  width: 36px;
+  height: 4px;
+  background: rgba(255,255,255,0.2);
+  border-radius: 2px;
+  align-self: center;
+  margin-bottom: 12px;
+}
+.lp-sheet-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.lp-sheet-step {
+  font-size: 10px;
+  font-weight: 800;
+  color: #7C83FD;
+  letter-spacing: 0.1em;
+}
+.lp-sheet-sync {
+  font-size: 10px;
+  font-weight: 600;
+  color: #10B981;
+}
+.lp-sheet-title {
+  font-family: 'Syne', 'Outfit', sans-serif;
+  font-size: 16px;
+  font-weight: 800;
+  color: #fff;
+  line-height: 1.25;
+  margin: 0 0 6px 0;
+}
+.lp-sheet-desc {
+  font-size: 12px;
+  color: rgba(255,255,255,0.7);
+  line-height: 1.45;
+  margin: 0 0 12px 0;
+  flex: 1;
+}
+.lp-sheet-action {
+  width: 100%;
+  padding: 10px 14px;
+  background: #7C83FD;
+  color: #fff;
+  border: none;
+  border-radius: 12px;
+  font-family: 'Outfit', sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  transition: all 200ms;
+}
+.lp-sheet-action:hover { background: #6b73f5; transform: scale(1.02); }
+
+/* iOS Home Indicator */
+.lp-ios-homebar {
+  width: 120px;
+  height: 4px;
+  background: rgba(255,255,255,0.4);
+  border-radius: 2px;
+  align-self: center;
+  margin-bottom: 8px;
+  flex-shrink: 0;
+}
 
 /* ─── Sticky Feature Stage Section ("The workflow, end to end") ─── */
 .lp-features-scroll-section {
@@ -793,7 +1065,7 @@
 @media (max-width: 600px) { .lp-cta-trust-badges { flex-direction: column; gap: 12px; } }
 
 /* ─── Footer ─── */
-.lp-footer { background: #05070a; color: #ffffff; padding: 80px 0 40px 0; border-top: 1px solid rgba(255,255,255,0.08); }
+.lp-footer { background: #000000; color: #ffffff; padding: 80px 0 0 0; border-top: 1px solid rgba(255,255,255,0.08); overflow: hidden; }
 .lp-footer-top { display: grid; grid-template-columns: 5fr 7fr; gap: 64px; margin-bottom: 64px; }
 @media (max-width: 900px) { .lp-footer-top { grid-template-columns: 1fr; gap: 40px; } }
 
@@ -804,5 +1076,334 @@
 .lp-footer-col a { font-size: 14px; font-weight: 500; color: rgba(255,255,255,0.7); text-decoration: none; transition: color 200ms; }
 .lp-footer-col a:hover { color: #ffffff; }
 
-.lp-footer-bottom { display: flex; justify-content: space-between; padding-top: 40px; border-top: 1px solid rgba(255,255,255,0.08); font-size: 13px; color: rgba(255,255,255,0.4); }
-@media (max-width: 600px) { .lp-footer-bottom { flex-direction: column; gap: 12px; text-align: center; } }
+/* ── Award-Winning Architectural Kinetic Footer End (Haptic / Reslink Style) ── */
+.lp-footer-architectural-end {
+  margin-top: 40px;
+  padding-top: 40px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  background: #000000;
+  width: 100%;
+}
+.lp-footer-end-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-bottom: 40px;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.65);
+}
+@media (max-width: 600px) {
+  .lp-footer-end-bar {
+    flex-direction: column;
+    gap: 12px;
+    text-align: center;
+  }
+}
+.lp-end-brand-col {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #ffffff;
+  font-weight: 700;
+}
+.lp-end-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  background: #7C83FD;
+  color: #fff;
+  border-radius: 4px;
+  font-size: 11px;
+}
+.lp-end-copyright {
+  color: rgba(255, 255, 255, 0.45);
+}
+
+/* Edge-to-Edge Kinetic Vertical Lines */
+.lp-end-waveform-container {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #000000;
+  overflow: hidden;
+}
+.lp-waveform-tier {
+  width: 100%;
+  height: 180px;
+  background-image: repeating-linear-gradient(
+    to right,
+    #ffffff 0px,
+    #ffffff 3px,
+    transparent 3px,
+    transparent 32px
+  );
+  will-change: background-position;
+}
+.lp-waveform-tier--top {
+  background-position: 0 0;
+  animation: waveformSlideLeft 4.5s linear infinite;
+}
+.lp-waveform-tier--bottom {
+  background-position: 16px 0;
+  animation: waveformSlideRight 4.5s linear infinite;
+}
+
+@keyframes waveformSlideLeft {
+  0% { background-position: 0 0; }
+  100% { background-position: -128px 0; }
+}
+@keyframes waveformSlideRight {
+  0% { background-position: 16px 0; }
+  100% { background-position: 144px 0; }
+}
+
+/* ─── Responsive Fallback Styles for Mobile & Tablet ─── */
+.lp-mobile-features-list {
+  display: none;
+}
+
+@media (max-width: 1024px) {
+  /* Hide Desktop-Only Sticky Features View */
+  .lp-sticky-viewport {
+    display: none !important;
+  }
+  
+  /* Show Mobile Features View */
+  .lp-mobile-features-list {
+    display: block !important;
+    padding: 60px 0;
+    background: #000000;
+    color: #ffffff;
+  }
+  
+  .lp-mobile-features-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 32px;
+    margin-top: 24px;
+  }
+  
+  .lp-mobile-feat-card {
+    background: #0a0e17;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 20px;
+    padding: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+  }
+  
+  .lp-mobile-feat-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  
+  .lp-mobile-feat-num {
+    font-family: 'Outfit', sans-serif;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+  }
+  
+  .lp-mobile-feat-tag {
+    font-family: 'Outfit', sans-serif;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    padding: 4px 10px;
+    border-radius: 6px;
+    text-transform: uppercase;
+  }
+  
+  .lp-mobile-feat-title {
+    font-family: 'Syne', 'Outfit', sans-serif;
+    font-size: clamp(22px, 4.5vw, 32px);
+    font-weight: 800;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+    color: #ffffff;
+    margin: 0;
+  }
+  
+  .lp-mobile-feat-body {
+    font-size: 14px;
+    line-height: 1.6;
+    color: rgba(255, 255, 255, 0.7);
+    margin: 0;
+  }
+  
+  .lp-mobile-feat-visual {
+    background: #111620;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 14px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    padding: 20px;
+    margin: 8px 0;
+  }
+  
+  .lp-mobile-feat-btn {
+    width: 100%;
+    padding: 14px;
+    background: transparent;
+    border-radius: 8px;
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+    transition: all 200ms;
+  }
+  .lp-mobile-feat-btn:hover {
+    background: rgba(255, 255, 255, 0.05);
+  }
+  
+  /* Reset Why Section visual positioning */
+  .lp-why-visual-col {
+    position: static !important;
+    top: auto !important;
+    align-self: center !important;
+    margin-top: 40px !important;
+    padding: 20px 0 !important;
+  }
+  
+  /* Reset Why Section list column to stack cleanly */
+  .lp-why-grid {
+    grid-template-columns: 1fr !important;
+    gap: 24px !important;
+  }
+  
+  /* Reset Handover Cards rotation */
+  .lp-deck-cards {
+    flex-direction: column !important;
+    gap: 32px !important;
+  }
+  .lp-deck-card {
+    width: 100% !important;
+    max-width: 380px !important;
+    transform: none !important;
+    margin: 0 auto !important;
+  }
+  .lp-deck-card--center {
+    transform: none !important;
+    border: 1px solid rgba(0,0,0,0.1) !important;
+    box-shadow: 0 20px 40px -10px rgba(0,0,0,0.12) !important;
+  }
+}
+
+@media (max-width: 768px) {
+  /* Hero section adjustments */
+  .lp-hero {
+    padding-top: 14vh !important;
+    padding-bottom: 40px !important;
+    min-height: auto !important;
+  }
+  
+  /* Disable 3D tilt on mobile/tablets to prevent clipping */
+  .lp-device-3d-tilt {
+    transform: none !important;
+  }
+  .lp-tablet-chassis {
+    border-radius: 24px !important;
+    padding: 10px !important;
+    border-width: 2px !important;
+    box-shadow: 
+      0 0 0 1px #191e29,
+      0 20px 50px -10px rgba(0, 0, 0, 0.5) !important;
+  }
+  .lp-tablet-screen-wrap {
+    border-radius: 14px !important;
+  }
+  .lp-tablet-topbar {
+    padding: 8px 12px !important;
+  }
+  .lp-tablet-title {
+    display: none !important;
+  }
+  .lp-tablet-status {
+    font-size: 8px !important;
+    padding: 2px 6px !important;
+  }
+  .lp-tablet-app-name {
+    font-size: 11px !important;
+  }
+  
+  /* Responsive Section Sizing */
+  .lp-why-section,
+  .lp-simulation-section,
+  .lp-handover-section,
+  .lp-testi-section,
+  .lp-cta-section {
+    padding: 60px 0 !important;
+  }
+  .lp-section-h2 {
+    font-size: clamp(28px, 6vw, 38px) !important;
+  }
+  .lp-marquee-section {
+    padding: 15px 0 !important;
+  }
+  .lp-marquee-word {
+    font-size: 24px !important;
+  }
+  
+  /* Metric stack on mobile */
+  .lp-sim-cards-right {
+    display: grid !important;
+    grid-template-columns: 1fr !important;
+    gap: 16px !important;
+    width: 100% !important;
+  }
+}
+
+@media (min-width: 769px) and (max-width: 1024px) {
+  /* Metric card grid for tablets */
+  .lp-sim-cards-right {
+    display: grid !important;
+    grid-template-columns: repeat(3, 1fr) !important;
+    gap: 16px !important;
+    width: 100% !important;
+  }
+  .lp-metric-card {
+    padding: 24px !important;
+    min-height: 140px !important;
+  }
+  .lp-mc-big-num {
+    font-size: 32px !important;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Tiny Mobile Navigation Actions Bar */
+  .lp-nav-actions .lp-btn-ghost {
+    display: none !important;
+  }
+  .lp-nav-actions .lp-btn-dark {
+    padding: 10px 16px !important;
+    font-size: 13px !important;
+  }
+  
+  .lp-sim-card-main {
+    padding: 20px !important;
+    min-height: 380px !important;
+  }
+  .lp-sim-card-top {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 12px !important;
+  }
+  .lp-sim-play-toggle {
+    width: 100% !important;
+    text-align: center !important;
+  }
+}

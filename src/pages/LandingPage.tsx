@@ -74,7 +74,7 @@ const TESTIMONIALS = [
     role: "Founder & CEO, SunPower EPC, Jaipur",
   },
   {
-    quote: "The auto-stringing and IS/IEC compliance checking is a game changer. Our DISCOM net-metering technical submissions haven't bounced once since we adopted Solar Studio.",
+    quote: "The auto-stringing and IS/IEC compliance checking is a game changer. Our DISCOM net-metering technical submissions haven't bounced once since we adopted XE Solar.",
     name: "Priya Nair",
     role: "Design Head, GreenWatt Solar, Kochi",
   },
@@ -160,14 +160,14 @@ export default function LandingPage() {
                 <path d="M10 15h8" stroke="#FFB800" strokeWidth="1.8" strokeLinecap="round" />
               </svg>
             </div>
-            <span className="lp-logo-text">Solar Studio</span>
+            <span className="lp-logo-text">XE Solar</span>
           </a>
 
           <div className="lp-nav-links">
             <a href="#workflow">Workflow</a>
             <a href="#simulation">Simulation</a>
             <a href="#handover">Proposals</a>
-            <a href="#why">Why Studio</a>
+            <a href="#why">Why XE Solar</a>
           </div>
 
           <div className="lp-nav-actions">
@@ -183,57 +183,65 @@ export default function LandingPage() {
       {/* ── Apple-Style Hero Section (Reslink Exact 100vh with 3D Perspective Device) ── */}
       <section className="lp-hero">
         
-        {/* Hero Typography — "Solar 3D / In your / pocket." */}
+        {/* Hero Typography */}
         <div className={`lp-hero-text-wrap ${heroReady ? 'lp-hero-text-wrap--visible' : ''}`}>
-          <p className="lp-eyebrow">SOLAR 3D DESIGN STUDIO</p>
-          <h1 className="lp-hero-h1">In your</h1>
+          <p className="lp-eyebrow">THE NEXT-GEN SOLAR ENGINEERING PLATFORM</p>
+          <h1 className="lp-hero-h1">3D Solar Design</h1>
           <div className="lp-hero-pocket-mask">
-            <h1 className="lp-hero-pocket">pocket.</h1>
+            <h1 className="lp-hero-pocket">Reimagined.</h1>
           </div>
         </div>
 
         {/* Ambient Top Glow */}
         <div className="lp-hero-ambient-glow" aria-hidden="true" />
 
-        {/* 3D Tilted Device Container (Exact Reslink Perspective) */}
+        {/* 3D Tilted Tablet Device Container (iPad Pro Tablet Mockup) */}
         <div className={`lp-hero-device-container ${heroReady ? 'lp-hero-device-container--visible' : ''}`}>
           <div className="lp-device-3d-tilt">
-            <div className="lp-macbook-frame">
-              {/* Screen Header Bezel */}
-              <div className="lp-macbook-topbar">
-                <div className="lp-macbook-dots">
-                  <span style={{ background: '#FF5F57' }} />
-                  <span style={{ background: '#FEBC2E' }} />
-                  <span style={{ background: '#28C840' }} />
+            <div className="lp-tablet-chassis">
+              {/* Tablet Hardware Camera Sensor */}
+              <div className="lp-tablet-camera" />
+
+              {/* Tablet Inner Screen Glass */}
+              <div className="lp-tablet-screen-wrap">
+                {/* iPadOS App Header Bar */}
+                <div className="lp-tablet-topbar">
+                  <div className="lp-tablet-nav">
+                    <span className="lp-tablet-icon">⚡</span>
+                    <span className="lp-tablet-app-name">XE Solar Tablet OS</span>
+                  </div>
+                  <div className="lp-tablet-title">v2.4 — 3D Rooftop Engine & Shading Physics</div>
+                  <div className="lp-tablet-status">● LIVE CEA COMPLIANT</div>
                 </div>
-                <div className="lp-macbook-title">Solar Studio v2.4 — 3D Rooftop Engine & Shading Physics</div>
-                <div className="lp-macbook-status">● LIVE CEA COMPLIANT</div>
+
+                {/* Realistic Render / Screenshot View */}
+                <div className="lp-tablet-screen">
+                  <img src="/images/dashboard.png" alt="XE Solar 3D Canvas" className="lp-screen-bg-img" />
+                  
+                  {/* Live Floating Telemetry Overlay inside Screen */}
+                  <div className="lp-screen-telemetry">
+                    <div className="lp-telemetry-card">
+                      <span className="lp-tel-label">PANEL ARRAY</span>
+                      <span className="lp-tel-val">34 × 550W Bifacial</span>
+                    </div>
+                    <div className="lp-telemetry-card lp-telemetry-card--accent">
+                      <span className="lp-tel-label">PLANT CAPACITY</span>
+                      <span className="lp-tel-val">18.70 kWp</span>
+                    </div>
+                    <div className="lp-telemetry-card">
+                      <span className="lp-tel-label">SPECIFIC YIELD</span>
+                      <span className="lp-tel-val">1,540 kWh/kWp</span>
+                    </div>
+                    <div className="lp-telemetry-card">
+                      <span className="lp-tel-label">IRR (25 YR)</span>
+                      <span className="lp-tel-val" style={{ color: '#10B981' }}>24.8 %</span>
+                    </div>
+                  </div>
+                </div>
               </div>
 
-              {/* Realistic Render / Screenshot View */}
-              <div className="lp-macbook-screen">
-                <img src="/images/dashboard.png" alt="Solar Studio 3D Canvas" className="lp-screen-bg-img" />
-                
-                {/* Live Floating Telemetry Overlay inside Screen */}
-                <div className="lp-screen-telemetry">
-                  <div className="lp-telemetry-card">
-                    <span className="lp-tel-label">PANEL ARRAY</span>
-                    <span className="lp-tel-val">34 × 550W Bifacial</span>
-                  </div>
-                  <div className="lp-telemetry-card lp-telemetry-card--accent">
-                    <span className="lp-tel-label">PLANT CAPACITY</span>
-                    <span className="lp-tel-val">18.70 kWp</span>
-                  </div>
-                  <div className="lp-telemetry-card">
-                    <span className="lp-tel-label">SPECIFIC YIELD</span>
-                    <span className="lp-tel-val">1,540 kWh/kWp</span>
-                  </div>
-                  <div className="lp-telemetry-card">
-                    <span className="lp-tel-label">IRR (25 YR)</span>
-                    <span className="lp-tel-val" style={{ color: '#10B981' }}>24.8 %</span>
-                  </div>
-                </div>
-              </div>
+              {/* iPad Home Indicator Bar */}
+              <div className="lp-tablet-homebar" />
             </div>
           </div>
         </div>
@@ -292,44 +300,65 @@ export default function LandingPage() {
               </button>
             </div>
 
-            {/* Right Col: Interactive Feature Card Mockup */}
+            {/* Right Col: Photorealistic Apple iPhone 16 Pro Max Mockup */}
             <div className="lp-why-visual-col">
-              <div className="lp-why-card-mockup">
-                <div className="lp-why-card-header">
-                  <div className="lp-why-card-title">
-                    <span className="lp-status-dot" />
-                    <span>Live EPC Project Engine — {WHY_ITEMS[activeWhy].num}</span>
-                  </div>
-                  <span className="lp-why-card-tag">INSTANT SYNCHRONIZATION</span>
-                </div>
-
-                <div className="lp-why-card-body">
-                  <img src="/images/solar_3d.png" alt="3D Solar View" className="lp-why-img" />
+              <div className="lp-iphone-chassis">
+                {/* Hardware Bezel & Glass */}
+                <div className="lp-iphone-glass">
                   
-                  {/* Dynamic overlay changes based on hover */}
-                  <div className="lp-why-overlay-panel">
-                    <div className="lp-why-overlay-title">{WHY_ITEMS[activeWhy].title}</div>
-                    <div className="lp-why-overlay-desc">{WHY_ITEMS[activeWhy].desc}</div>
-                    
-                    <div className="lp-why-metrics-grid">
-                      <div className="lp-why-metric">
-                        <span className="lwm-label">SITE ASSESSMENT</span>
-                        <span className="lwm-val">0 min (Remote Satellite)</span>
-                      </div>
-                      <div className="lp-why-metric">
-                        <span className="lwm-label">ELECTRICAL COMPLIANCE</span>
-                        <span className="lwm-val" style={{ color: '#10B981' }}>✓ IS 732 / IEC Verified</span>
-                      </div>
-                      <div className="lp-why-metric">
-                        <span className="lwm-label">PROPOSAL EXPORT</span>
-                        <span className="lwm-val">&lt; 90 seconds PDF</span>
-                      </div>
-                      <div className="lp-why-metric">
-                        <span className="lwm-label">SALES CONVERSION</span>
-                        <span className="lwm-val" style={{ color: '#7C83FD' }}>+40% Close Rate</span>
-                      </div>
+                  {/* Top iOS Status Bar */}
+                  <div className="lp-ios-statusbar">
+                    <span className="lp-ios-time">9:41</span>
+                    <div className="lp-ios-island">
+                      <div className="lp-ios-cam" />
+                    </div>
+                    <div className="lp-ios-icons">
+                      <span>5G</span>
+                      <span className="lp-ios-battery">█</span>
                     </div>
                   </div>
+
+                  {/* Mobile App Interface */}
+                  <div className="lp-app-interface">
+                    
+                    {/* App Navbar */}
+                    <div className="lp-app-nav">
+                      <div className="lp-app-brand">
+                        <span className="lp-app-logo">⚡</span>
+                        <span>XE Solar Pro</span>
+                      </div>
+                      <span className="lp-app-pill">● LIVE 3D</span>
+                    </div>
+
+                    {/* App Interactive Viewport */}
+                    <div className="lp-app-viewport">
+                      <img src="/images/solar_3d.png" alt="3D Roof Array" className="lp-app-img" />
+                      <div className="lp-app-hud">
+                        <span className="lp-hud-chip">AZIMUTH 180°</span>
+                        <span className="lp-hud-chip lp-hud-chip--green">IS 732 OK</span>
+                      </div>
+                    </div>
+
+                    {/* iOS Sliding Bottom Sheet Card */}
+                    <div className="lp-app-sheet" key={activeWhy}>
+                      <div className="lp-sheet-handle" />
+                      <div className="lp-sheet-meta">
+                        <span className="lp-sheet-step">STEP 0{WHY_ITEMS[activeWhy].num} OF 06</span>
+                        <span className="lp-sheet-sync">✓ Cloud Synced</span>
+                      </div>
+                      <h4 className="lp-sheet-title">{WHY_ITEMS[activeWhy].title}</h4>
+                      <p className="lp-sheet-desc">{WHY_ITEMS[activeWhy].desc}</p>
+                      
+                      <button className="lp-sheet-action" onClick={() => navigate('/studio')}>
+                        <span>Launch Mobile View</span>
+                        <span>→</span>
+                      </button>
+                    </div>
+
+                  </div>
+
+                  {/* iOS Home Indicator Bar */}
+                  <div className="lp-ios-homebar" />
                 </div>
               </div>
             </div>
@@ -342,8 +371,8 @@ export default function LandingPage() {
       <section className="lp-features-scroll-section" ref={featureSectionRef} id="workflow">
         <div className="lp-container">
           <div className="lp-features-header">
-            <div className="lp-section-eyebrow">THE WORKFLOW, END TO END</div>
-            <h2 className="lp-section-h2">Everything solar design needs.<br />In one tool.</h2>
+            <div className="lp-section-eyebrow">ADVANCED ROOFTOP ENGINEERING</div>
+            <h2 className="lp-section-h2">From satellite trace to<br />bankable BOM in minutes.</h2>
             <div className="lp-horizontal-line" ref={lineRef} />
           </div>
         </div>
@@ -512,7 +541,7 @@ export default function LandingPage() {
                           <div className="lp-pdf-lines" />
                         </div>
                         <div className="lp-pdf-card lp-pdf-card--2" style={{ borderColor: currentFeat.accent }}>
-                          <div className="lp-pdf-head" style={{ color: currentFeat.accent }}>SOLAR STUDIO PROPOSAL</div>
+                          <div className="lp-pdf-head" style={{ color: currentFeat.accent }}>XE SOLAR PROPOSAL</div>
                           <div className="lp-pdf-hero-box" />
                           <div className="lp-pdf-row"><span>SYSTEM SIZE</span><strong>18.70 kWp</strong></div>
                           <div className="lp-pdf-row"><span>ANNUAL YIELD</span><strong>28,800 kWh</strong></div>
@@ -538,6 +567,124 @@ export default function LandingPage() {
                 />
               ))}
             </div>
+        </div>
+
+        {/* Mobile/Tablet Fallback List: Displays as static beautiful cards when sticky viewport is hidden */}
+        <div className="lp-mobile-features-list">
+          <div className="lp-container">
+            <div className="lp-mobile-features-grid">
+              {FEATURES.map((feat, idx) => (
+                <div key={idx} className="lp-mobile-feat-card" style={{ borderTop: `4px solid ${feat.accent}` }}>
+                  <div className="lp-mobile-feat-header">
+                    <span className="lp-mobile-feat-num" style={{ color: feat.accent }}>STEP {feat.num} / {feat.total}</span>
+                    <span className="lp-mobile-feat-tag" style={{ background: `${feat.accent}15`, color: feat.accent }}>
+                      {feat.tag}
+                    </span>
+                  </div>
+                  
+                  <h3 className="lp-mobile-feat-title">
+                    {feat.words.join(' ')}
+                  </h3>
+                  
+                  <p className="lp-mobile-feat-body">{feat.body}</p>
+                  
+                  {/* Step Specific Visual Fallback */}
+                  <div className="lp-mobile-feat-visual">
+                    {idx === 0 && (
+                      <div className="lp-vis-step01" style={{ height: '180px', position: 'relative' }}>
+                        <div className="lp-vis-sat-bg" style={{ borderRadius: '12px' }} />
+                        <div className="lp-vis-polygon" style={{ borderColor: feat.accent, width: '80%', height: '70%' }}>
+                          <div className="lp-vis-vertex" style={{ top: '0%', left: '0%', background: feat.accent }} />
+                          <div className="lp-vis-vertex" style={{ top: '0%', right: '0%', background: feat.accent }} />
+                          <div className="lp-vis-vertex" style={{ bottom: '0%', right: '0%', background: feat.accent }} />
+                          <div className="lp-vis-vertex" style={{ bottom: '0%', left: '0%', background: feat.accent }} />
+                          <div className="lp-vis-label" style={{ color: feat.accent, fontSize: '9px', textShadow: '0 2px 4px rgba(0,0,0,0.8)' }}>SOUTH 180° · PITCH 12°</div>
+                        </div>
+                      </div>
+                    )}
+                    {idx === 1 && (
+                      <div className="lp-vis-step02" style={{ height: '180px', padding: '10px' }}>
+                        <div className="lp-vis-grid-container" style={{ gridTemplateColumns: 'repeat(6, 1fr)', gap: '6px', width: '90%' }}>
+                          {Array.from({ length: 24 }).map((_, mIdx) => (
+                            <div
+                              key={mIdx}
+                              className="lp-vis-module"
+                              style={{
+                                background: mIdx % 6 === 3 ? '#1e293b' : feat.accent,
+                                opacity: mIdx % 6 === 3 ? 0.3 : 0.9,
+                                height: '22px'
+                              }}
+                            >
+                              <span className="lp-mod-line" />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {idx === 2 && (
+                      <div className="lp-vis-step03" style={{ height: '180px', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center' }}>
+                        <div className="lp-vis-shadow-house" style={{ transform: 'scale(0.8)', margin: 0 }}>
+                          <div className="lp-vis-roof-surface">
+                            <div className="lp-vis-panel-row" style={{ gap: '4px' }}>
+                              <span className="lp-p-chip" style={{ background: '#10B981', fontSize: '9px', padding: '2px 4px' }}>99%</span>
+                              <span className="lp-p-chip" style={{ background: '#10B981', fontSize: '9px', padding: '2px 4px' }}>98%</span>
+                              <span className="lp-p-chip" style={{ background: '#F59E0B', fontSize: '9px', padding: '2px 4px' }}>84%</span>
+                              <span className="lp-p-chip lp-p-chip--bad" style={{ background: '#EF4444', fontSize: '9px', padding: '2px 4px' }}>42%</span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                    {idx === 3 && (
+                      <div className="lp-vis-step04" style={{ height: '180px', padding: '10px' }}>
+                        <div className="lp-vis-string-flow" style={{ transform: 'scale(0.8)' }}>
+                          <div className="lp-string-box" style={{ borderColor: feat.accent, padding: '12px', width: '180px' }}>
+                            <span style={{ fontSize: '9px' }}>STRING 1</span>
+                            <strong style={{ fontSize: '13px' }}>773.5V · 13.1A</strong>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                    {idx === 4 && (
+                      <div className="lp-vis-step05" style={{ height: '180px', padding: '10px' }}>
+                        <div className="lp-chart-wrap" style={{ height: '120px', width: '90%' }}>
+                          <div className="lp-chart-bars" style={{ gap: '12px' }}>
+                            {['Yr 1', 'Yr 10', 'Yr 25'].map((yr, bIdx) => (
+                              <div key={bIdx} className="lp-bar-col">
+                                <div 
+                                  className="lp-bar-fill" 
+                                  style={{ 
+                                    height: `${35 + bIdx * 25}%`, 
+                                    background: `linear-gradient(to top, ${feat.accent}, #fff)` 
+                                  }} 
+                                />
+                                <span className="lp-bar-lbl" style={{ fontSize: '9px' }}>{yr}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                    {idx === 5 && (
+                      <div className="lp-vis-step06" style={{ height: '180px', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+                        <div className="lp-pdf-deck" style={{ transform: 'scale(0.75)' }}>
+                          <div className="lp-pdf-card lp-pdf-card--2" style={{ borderColor: feat.accent, position: 'static', transform: 'none', boxShadow: 'none' }}>
+                            <div className="lp-pdf-head" style={{ color: feat.accent, fontSize: '9px' }}>XE SOLAR PROPOSAL</div>
+                            <div className="lp-pdf-hero-box" style={{ height: '35px' }} />
+                            <div className="lp-pdf-row" style={{ fontSize: '9px', padding: '4px 0' }}><span>SYSTEM SIZE</span><strong>18.70 kWp</strong></div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <button className="lp-mobile-feat-btn" onClick={() => navigate('/studio')} style={{ border: `1px solid ${feat.accent}`, color: feat.accent }}>
+                    <span>Try {feat.tag.toLowerCase()}</span>
+                    <span>→</span>
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </section>
@@ -546,10 +693,10 @@ export default function LandingPage() {
       <section className="lp-simulation-section" id="simulation">
         <div className="lp-container">
           <div className="lp-sim-header">
-            <div className="lp-section-eyebrow">THE SIMULATION PHYSICS</div>
-            <h2 className="lp-section-h2">The sun moves.<br />The shadows follow.</h2>
+            <div className="lp-section-eyebrow">365-DAY SHADING PHYSICS</div>
+            <h2 className="lp-section-h2">Real-time irradiance.<br />Zero shadow guesswork.</h2>
             <p className="lp-sim-subtitle">
-              Hour-resolved irradiance calculations across 365 days of the year — accurate down to each individual module.
+              Sub-hourly raytracing engine that computes exact solar access for every module across Indian weather patterns and roof obstructions.
             </p>
           </div>
 
@@ -661,10 +808,10 @@ export default function LandingPage() {
       <section className="lp-handover-section" id="handover">
         <div className="lp-container">
           <div className="lp-handover-header">
-            <div className="lp-section-eyebrow">THE HANDOVER</div>
-            <h2 className="lp-section-h2">Every design becomes<br />a ready-to-sign proposal.</h2>
+            <div className="lp-section-eyebrow">INSTANT PROPOSALS & SLDs</div>
+            <h2 className="lp-section-h2">Close deals on the roof<br />with banker-ready decks.</h2>
             <p className="lp-handover-sub">
-              Banker-ready layouts and customer-ready financial presentations — generated instantly with every roof. One click export, nothing to redraw in CAD.
+              IS/IEC bankable layouts, Single Line Diagrams, and interactive customer financial presentations — generated automatically. Zero redrawing in CAD required.
             </p>
           </div>
 
@@ -749,12 +896,12 @@ export default function LandingPage() {
             <div className="lp-section-eyebrow" style={{ color: '#888' }}>NO SETUP OR CREDIT CARD REQUIRED</div>
             <h2 className="lp-cta-h2">Design your first system.<br />Right now in browser.</h2>
             <p className="lp-cta-p">
-              Open Solar Studio, enter any property address or coordinates in India, and generate an IS/IEC bankable engineering layout + customer proposal in under 3 minutes.
+              Open XE Solar, enter any property address or coordinates in India, and generate an IS/IEC bankable engineering layout + customer proposal in under 3 minutes.
             </p>
 
             <div className="lp-cta-btn-row">
               <button className="lp-btn-dark lp-btn-dark--xl" onClick={() => navigate('/studio')}>
-                <span>Open Solar Studio Free</span>
+                <span>Open XE Solar Free</span>
                 <svg width="20" height="20" viewBox="0 0 16 16" fill="none"><path d="M6 12L10 8L6 4" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/></svg>
               </button>
             </div>
@@ -781,7 +928,7 @@ export default function LandingPage() {
                     <path d="M10 15h8" stroke="#FFB800" strokeWidth="1.8" strokeLinecap="round" />
                   </svg>
                 </div>
-                <span className="lp-logo-text" style={{ color: '#fff' }}>Solar Studio</span>
+                <span className="lp-logo-text" style={{ color: '#fff' }}>XE Solar</span>
               </div>
               <p className="lp-footer-tagline">
                 Arka-grade solar rooftop engineering & 3D visualization platform. Built specifically for Indian EPCs, installers, and sales engineers.
@@ -813,9 +960,26 @@ export default function LandingPage() {
             </div>
           </div>
 
-          <div className="lp-footer-bottom">
-            <span>© 2026 Solar Studio Technologies. All rights reserved.</span>
-            <span>Proudly built in India 🇮🇳 for the solar revolution.</span>
+        </div>
+
+        {/* ── Award-Winning Architectural Kinetic Footer End ── */}
+        <div className="lp-footer-architectural-end">
+          <div className="lp-container">
+            <div className="lp-footer-end-bar">
+              <div className="lp-end-brand-col">
+                <span className="lp-end-icon">⚡</span>
+                <span className="lp-end-title">XE Solar + 3D Rooftop Engine by Arka</span>
+              </div>
+              <div className="lp-end-copyright">
+                ©2026 XE Solar Technologies, Inc. All rights reserved.
+              </div>
+            </div>
+          </div>
+
+          {/* Edge-to-Edge Architectural Waveform Lines (Top & Bottom Offset Tiers) */}
+          <div className="lp-end-waveform-container" aria-hidden="true">
+            <div className="lp-waveform-tier lp-waveform-tier--top" />
+            <div className="lp-waveform-tier lp-waveform-tier--bottom" />
           </div>
         </div>
       </footer>
