@@ -13,7 +13,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { jsPDF } from 'jspdf';
 import { svg2pdf } from 'svg2pdf.js';
-import { useDesignStore, MODULE_DATABASE, INVERTER_DATABASE, getEffectiveInverters } from '../store/designStore';
+import { useDesignStore, MODULE_DATABASE, INVERTER_DATABASE } from '../store/designStore';
 import { sizeConductor } from '../../../utils/sld-calculator';
 
 const DC_STRING_RUN_M = 30;
@@ -55,34 +55,6 @@ function standardFuse(amps: number): number {
 function standardBreaker(amps: number): number {
   const standard = [10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000];
   return standard.find(s => s >= amps) ?? Math.ceil(amps / 100) * 100;
-}
-
-/** DC solar-cable size from continuous current (1.25× Isc), EN 50618. */
-function selectDcCable(designCurrentA: number): string {
-  if (designCurrentA <= 30) return '4 SQMM';
-  if (designCurrentA <= 41) return '6 SQMM';
-  if (designCurrentA <= 57) return '10 SQMM';
-  if (designCurrentA <= 76) return '16 SQMM';
-  if (designCurrentA <= 101) return '25 SQMM';
-  if (designCurrentA <= 125) return '35 SQMM';
-  return '50 SQMM';
-}
-
-/** AC cable (Cu small / Al armoured large) sized on nominal current. */
-function selectAcCable(nominalCurrentA: number, phase: string): { cores: string; size: string; material: string } {
-  const cores = phase.includes('Three') ? '4 CORE' : '3 CORE';
-  // Cu for small loads, switch to aluminium armoured for larger feeders.
-  if (nominalCurrentA <= 20) return { cores, size: '4 SQMM', material: 'CU' };
-  if (nominalCurrentA <= 30) return { cores, size: '6 SQMM', material: 'CU' };
-  if (nominalCurrentA <= 42) return { cores, size: '10 SQMM', material: 'CU' };
-  if (nominalCurrentA <= 60) return { cores, size: '16 SQMM', material: 'CU' };
-  if (nominalCurrentA <= 80) return { cores, size: '25 SQMM', material: 'AL ARMOURED' };
-  if (nominalCurrentA <= 105) return { cores, size: '35 SQMM', material: 'AL ARMOURED' };
-  if (nominalCurrentA <= 135) return { cores, size: '50 SQMM', material: 'AL ARMOURED' };
-  if (nominalCurrentA <= 165) return { cores, size: '70 SQMM', material: 'AL ARMOURED' };
-  if (nominalCurrentA <= 200) return { cores, size: '95 SQMM', material: 'AL ARMOURED' };
-  if (nominalCurrentA <= 230) return { cores, size: '120 SQMM', material: 'AL ARMOURED' };
-  return { cores, size: '185 SQMM', material: 'AL ARMOURED' };
 }
 
 interface InverterCalc {
@@ -667,12 +639,12 @@ function Wire({ d, color, width = 1.7, dash }: { d: string; color: string; width
   return <path d={d} fill="none" stroke={color} strokeWidth={width} strokeDasharray={dash} />;
 }
 
-function Tag({ x, y, text, size = 13, anchor = 'middle', bold = false }: {
-  x: number; y: number; text: string; size?: number; anchor?: 'start' | 'middle' | 'end'; bold?: boolean;
+function Tag({ x, y, text, size = 13, anchor = 'middle', bold = false, color = '#111' }: {
+  x: number; y: number; text: string; size?: number; anchor?: 'start' | 'middle' | 'end'; bold?: boolean; color?: string;
 }) {
   return (
     <text x={x} y={y} textAnchor={anchor} fontSize={size} fontStyle="italic"
-      fontWeight={bold ? 'bold' : 'normal'} fill="#111">
+      fontWeight={bold ? 'bold' : 'normal'} fill={color}>
       {text}
     </text>
   );
