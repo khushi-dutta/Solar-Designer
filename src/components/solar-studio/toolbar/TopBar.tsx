@@ -56,6 +56,7 @@ export default function TopBar({ onOpenLocationSelector }: { onOpenLocationSelec
   const handleSolarAccess = async () => {
     setComputing(true);
     try {
+      store.setSolarAccessRun(true);
       await store.runSolarAnalysis();
     } finally {
       setComputing(false);

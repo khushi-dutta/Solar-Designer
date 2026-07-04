@@ -152,15 +152,8 @@ export default function LandingPage() {
       {/* ── Navbar ── */}
       <nav className={`lp-nav ${scrolled ? 'lp-nav--scrolled' : ''}`}>
         <div className="lp-nav-inner">
-          <a href="/" className="lp-logo">
-            <div className="lp-logo-icon">
-              <svg width="22" height="22" viewBox="0 0 28 28" fill="none">
-                <circle cx="14" cy="14" r="14" fill="#111" />
-                <path d="M8 18L14 7L20 18" stroke="#FFB800" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M10 15h8" stroke="#FFB800" strokeWidth="1.8" strokeLinecap="round" />
-              </svg>
-            </div>
-            <span className="lp-logo-text">XE Solar</span>
+          <a href="/" className="lp-logo" style={{ display: 'flex', alignItems: 'center' }}>
+            <img src="/xesolar_logo.png" alt="XE Solar Logo" style={{ height: '36px', objectFit: 'contain' }} />
           </a>
 
           <div className="lp-nav-links">
@@ -921,15 +914,8 @@ export default function LandingPage() {
         <div className="lp-container">
           <div className="lp-footer-top">
             <div className="lp-footer-brand">
-              <div className="lp-logo">
-                <div className="lp-logo-icon">
-                  <svg width="20" height="20" viewBox="0 0 28 28" fill="none">
-                    <circle cx="14" cy="14" r="14" fill="#fff" />
-                    <path d="M8 18L14 7L20 18" stroke="#FFB800" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-                    <path d="M10 15h8" stroke="#FFB800" strokeWidth="1.8" strokeLinecap="round" />
-                  </svg>
-                </div>
-                <span className="lp-logo-text" style={{ color: '#fff' }}>XE Solar</span>
+              <div className="lp-logo" style={{ display: 'flex', alignItems: 'center', marginBottom: '16px' }}>
+                <img src="/logo_blackbg.png" alt="XE Solar Logo" style={{ height: '36px', objectFit: 'contain' }} />
               </div>
               <p className="lp-footer-tagline">
                 Arka-grade solar rooftop engineering & 3D visualization platform. Built specifically for Indian EPCs, installers, and sales engineers.

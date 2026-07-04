@@ -1467,7 +1467,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
         );
         allHeatmaps[roof.id] = shadingRes;
       }
-      set({ roofHeatmaps: allHeatmaps, solarAccessRun: true, solarAccessStale: false });
+      set({ roofHeatmaps: allHeatmaps, solarAccessStale: false });
     } catch (e) {
       console.error('runSolarAnalysis failed', e);
     } finally {
@@ -1534,10 +1534,17 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
     };
   }),
 
-  toggleIrradianceMap: () => set(s => ({
-    showIrradianceMap: !s.irradianceMap.enabled,
-    irradianceMap: { ...s.irradianceMap, enabled: !s.irradianceMap.enabled },
-  })),
+  toggleIrradianceMap: () => {
+    const s = get();
+    const nextVal = !s.irradianceMap.enabled;
+    set({
+      showIrradianceMap: nextVal,
+      irradianceMap: { ...s.irradianceMap, enabled: nextVal },
+    });
+    if (nextVal && (Object.keys(s.solarAccess).length === 0 || s.solarAccessStale)) {
+      get().runSolarAnalysis();
+    }
+  },
 
   // ─── Energy results ──────────────────────────────────────────────────────
 

@@ -35,6 +35,13 @@ function MapGroup({ children }: { children: React.ReactNode }) {
 
 // ─── Roof Geometry ────────────────────────────────────────────────────────────
 
+export function getSectionElevation(section?: RoofSection): number {
+  if (!section) return 0;
+  if (section.structureType === 'carport') return 3.0;
+  if (section.structureType === 'bike_shelter') return 2.3;
+  return 0;
+}
+
 function RoofMesh({
   section,
   globalCenter,
@@ -83,8 +90,13 @@ function RoofMesh({
     return monthlyPoaIrradiation(lat, section.tiltDeg, section.azimuthDeg).reduce((s, v) => s + v, 0);
   }, [section.tiltDeg, section.azimuthDeg, globalCenter.lat]);
 
+  const elevation = getSectionElevation(section);
   const roofColor = useMemo(() => {
-    if (!showIrradianceMap) return new THREE.Color("#c2c7cd");
+    if (!showIrradianceMap) {
+      if (section.structureType === 'carport') return new THREE.Color("#475569");
+      if (section.structureType === 'bike_shelter') return new THREE.Color("#334155");
+      return new THREE.Color("#c2c7cd");
+    }
 
     const lat = globalCenter.lat;
     const optimalTilt = Math.min(Math.abs(lat), 35);
@@ -110,10 +122,10 @@ function RoofMesh({
 
     const rgbStr = `rgb(${Math.round(r1 + (r2 - r1) * f)},${Math.round(g1 + (g2 - g1) * f)},${Math.round(b1 + (b2 - b1) * f)})`;
     return new THREE.Color(rgbStr);
-  }, [showIrradianceMap, annualPoa, globalCenter.lat]);
+  }, [showIrradianceMap, annualPoa, globalCenter.lat, section.structureType]);
 
   return (
-    <group rotation={[euler.x, euler.y, euler.z]}>
+    <group rotation={[euler.x, euler.y, euler.z]} position={[0, 0, elevation]}>
       <mesh geometry={roofGeo} castShadow receiveShadow position={[0, 0, 0]}>
         <meshStandardMaterial 
           color={roofColor} 
@@ -124,10 +136,26 @@ function RoofMesh({
         />
       </mesh>
       
-      {/* Parapet Wall - slightly taller but inset? for now just a thick border */}
+      {/* Edge border */}
       <lineSegments geometry={new THREE.EdgesGeometry(roofGeo)}>
         <lineBasicMaterial color="#94a3b8" />
       </lineSegments>
+
+      {/* Canopy Under-beams for Carports and Bike Shelters */}
+      {(section.structureType === 'carport' || section.structureType === 'bike_shelter') && pts.map((p1, idx) => {
+        const p2 = pts[(idx + 1) % pts.length];
+        const len = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        const cx = (p1.x + p2.x) / 2;
+        const cy = (p1.y + p2.y) / 2;
+        const angle = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+        const isBike = section.structureType === 'bike_shelter';
+        return (
+          <mesh key={`beam-${idx}`} position={[cx, cy, -0.08]} rotation={[0, 0, angle]} castShadow receiveShadow>
+            <boxGeometry args={[len, isBike ? 0.08 : 0.12, isBike ? 0.08 : 0.15]} />
+            <meshStandardMaterial color="#475569" metalness={0.6} roughness={0.4} />
+          </mesh>
+        );
+      })}
     </group>
   );
 }
@@ -195,15 +223,68 @@ function HouseBody({ section, globalCenter }: { section: RoofSection; globalCent
   );
 }
 
+// ─── Carport & Bike Shelter Bodies ────────────────────────────────────────────
+
+function CarportBody({ section, globalCenter }: { section: RoofSection; globalCenter: { lat: number; lng: number } }) {
+  const pts = latlngToMeters(section.polygon, globalCenter);
+  if (pts.length < 3) return null;
+
+  const elevation = getSectionElevation(section);
+  const tiltRad = (section.tiltDeg * Math.PI) / 180;
+  const aziRad = -(section.azimuthDeg * Math.PI) / 180;
+  const rotMatrix = new THREE.Matrix4();
+  rotMatrix.makeRotationZ(-aziRad);
+  rotMatrix.multiply(new THREE.Matrix4().makeRotationX(tiltRad));
+  rotMatrix.multiply(new THREE.Matrix4().makeRotationZ(aziRad));
+
+  const normal = new THREE.Vector3(0, 0, 1).applyMatrix4(rotMatrix);
+  const getZ = (x: number, y: number) => {
+    return -(normal.x * x + normal.y * y) / normal.z + elevation;
+  };
+
+  const isBike = section.structureType === 'bike_shelter';
+  const pillarRadius = isBike ? 0.08 : 0.15;
+
+  const centerX = pts.reduce((s, p) => s + p.x, 0) / pts.length;
+  const centerY = pts.reduce((s, p) => s + p.y, 0) / pts.length;
+
+  return (
+    <group>
+      {/* Support Pillars at vertices */}
+      {pts.map((p, idx) => {
+        const topZ = getZ(p.x, p.y);
+        const bottomZ = -0.1;
+        const height = Math.max(0.1, topZ - bottomZ);
+        const midZ = (topZ + bottomZ) / 2;
+        return (
+          <mesh key={`pillar-${idx}`} position={[p.x, p.y, midZ]} rotation={[Math.PI / 2, 0, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[pillarRadius, pillarRadius, height, 16]} />
+            <meshStandardMaterial color={isBike ? "#475569" : "#334155"} metalness={0.7} roughness={0.3} />
+          </mesh>
+        );
+      })}
+
+      {/* Bike Rack Hoops on the ground for bike shelters */}
+      {isBike && [-1.2, -0.4, 0.4, 1.2].map((offset, idx) => (
+        <mesh key={`hoop-${idx}`} position={[centerX + offset, centerY, 0.35]} rotation={[Math.PI / 2, 0, 0]} castShadow receiveShadow>
+          <torusGeometry args={[0.35, 0.04, 12, 24, Math.PI]} />
+          <meshStandardMaterial color="#94a3b8" metalness={0.8} roughness={0.2} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
 // ─── Solar Panel Mesh ─────────────────────────────────────────────────────────
 
-function SolarPanel({ panel, pw, ph, showShading, tiltDeg, azimuthDeg, onClick }: {
+function SolarPanel({ panel, pw, ph, showShading, tiltDeg, azimuthDeg, elevation = 0, onClick }: {
   panel: PanelPosition;
   pw: number;
   ph: number;
   showShading: boolean;
   tiltDeg: number;
   azimuthDeg: number;
+  elevation?: number;
   onClick?: (id: number) => void;
 }) {
   const [hovered, setHovered] = useState(false);
@@ -242,7 +323,7 @@ function SolarPanel({ panel, pw, ph, showShading, tiltDeg, azimuthDeg, onClick }
   // We need to rotate the individual panel around Z to face the azimuth correctly.
   
   return (
-    <group rotation={[planeEuler.x, planeEuler.y, planeEuler.z]}>
+    <group rotation={[planeEuler.x, planeEuler.y, planeEuler.z]} position={[0, 0, elevation]}>
       <group 
         position={[panel.x, panel.y, mountHeight]} 
         rotation={[0, 0, -aziRad]} // Rotate flat panel to align with azimuth layout grid
@@ -815,21 +896,32 @@ export default function Solar3DViewer({
                 showIrradianceMap={showIrradianceMap}
               />
             ))}
-            {showHouse && roofSections.map(section => (
-              <HouseBody key={`house-${section.id}`} section={section} globalCenter={globalCenter} />
-            ))}
-            {panelLayout.panels.map(panel => (
-              <SolarPanel
-                key={panel.id}
-                panel={panel}
-                pw={panelWidthM}
-                ph={panelHeightM}
-                showShading={localShowShading}
-                tiltDeg={roofSections[0]?.tiltDeg || 0}
-                azimuthDeg={roofSections[0]?.azimuthDeg || 0}
-                onClick={onPanelClick}
-              />
-            ))}
+            {showHouse && roofSections.map(section => {
+              const type = section.structureType || 'roof';
+              if (type === 'carport' || type === 'bike_shelter') {
+                return <CarportBody key={`structure-${section.id}`} section={section} globalCenter={globalCenter} />;
+              }
+              return <HouseBody key={`house-${section.id}`} section={section} globalCenter={globalCenter} />;
+            })}
+            {panelLayout.panels.map(panel => {
+              const sec = roofSections.find(s => s.id === panel.sectionId) || roofSections[0];
+              const tilt = panel.tiltDeg ?? sec?.tiltDeg ?? 0;
+              const azimuth = panel.azimuthDeg ?? sec?.azimuthDeg ?? 0;
+              const elev = panel.elevation ?? getSectionElevation(sec);
+              return (
+                <SolarPanel
+                  key={panel.id}
+                  panel={panel}
+                  pw={panelWidthM}
+                  ph={panelHeightM}
+                  showShading={localShowShading}
+                  tiltDeg={tilt}
+                  azimuthDeg={azimuth}
+                  elevation={elev}
+                  onClick={onPanelClick}
+                />
+              );
+            })}
           </MapGroup>
         </Suspense>
         <Suspense fallback={null}>

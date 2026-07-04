@@ -8,10 +8,10 @@ import type { ToolType } from '../store/types';
 import { 
   MousePointer2, Box, Layers, Grid, Cpu, Shuffle, Cable, 
   Sun, SunDim, Ruler, Crosshair, MessageSquare,
-  Hexagon, Triangle, Edit3, PenTool,
+  Hexagon, Triangle, Edit3, PenTool, Car, Bike,
   Circle, Square, GripHorizontal, MoreHorizontal, Menu, List, TreePine, 
   Database, Satellite, Factory, Building, Droplet, ArrowUpToLine, HelpCircle, Wind,
-  Plus, Minus, PlusSquare
+  Plus, Minus, PlusSquare, Eye, EyeOff
 } from 'lucide-react';
 import WireSizeCalculatorModal from '../panels/WireSizeCalculatorModal';
 import AutoStringModal from '../panels/AutoStringModal';
@@ -33,7 +33,9 @@ const TOOLS: (ToolDef | 'divider')[] = [
       { icon: <Triangle size={14} />, label: 'Pitched Roof', tool: 'model_pitch', shortcut: 'R' },
       { icon: <Square size={14} />, label: 'Ground', tool: 'model_ground', shortcut: 'G' },
       { icon: <Edit3 size={14} />, label: 'Draw Face', tool: 'model_draw', shortcut: 'Shift + F' },
-      { icon: <PenTool size={14} />, label: 'Pen Tool', tool: 'model_draw', shortcut: 'Shift + A' }, // Assuming Pen Tool maps to drawing
+      { icon: <PenTool size={14} />, label: 'Pen Tool', tool: 'model_draw', shortcut: 'Shift + A' },
+      { icon: <Car size={14} />, label: 'Carport', tool: 'model_carport', shortcut: 'C' },
+      { icon: <Bike size={14} />, label: 'Bike Shelter', tool: 'model_bike_shelter', shortcut: 'B' },
     ],
   },
   {
@@ -58,7 +60,8 @@ const TOOLS: (ToolDef | 'divider')[] = [
       { icon: <Building size={14} />, label: 'Building', tool: 'obstruction_building' },
       { icon: <Droplet size={14} />, label: 'Solar WH', tool: 'obstruction_solar_wh' },
       { icon: <List size={14} />, label: 'Ladder', tool: 'obstruction_ladder' },
-      { icon: <Wind size={14} />, label: 'Windmill', tool: 'obstruction_windmill' },
+      { icon: <Car size={14} />, label: 'Car (EV/SUV)', tool: 'obstruction_car' },
+      { icon: <Bike size={14} />, label: 'Motorcycle', tool: 'obstruction_motorcycle' },
       { icon: <ArrowUpToLine size={14} />, label: 'Elevated', tool: 'obstruction_elevated' },
       { icon: <HelpCircle size={14} />, label: 'Other', tool: 'obstruction_other' },
     ],
@@ -74,8 +77,24 @@ const TOOLS: (ToolDef | 'divider')[] = [
   { id: 'inverter', icon: <Cpu size={18} strokeWidth={1.5} />, label: 'Inverter', tool: 'component_inverter' },
   { id: 'stringing', icon: <Shuffle size={18} strokeWidth={1.5} />, label: 'Auto Stringing', tool: 'autostring' as any },
   { id: 'wire_size', icon: <Cable size={18} strokeWidth={1.5} />, label: 'Wire Size Calculator', tool: 'wire_size' },
-  { id: 'irradiance_map', icon: <Sun size={18} strokeWidth={1.5} />, label: 'Irradiance Map', tool: 'irradiance_map' },
-  { id: 'solar_access', icon: <SunDim size={18} strokeWidth={1.5} />, label: 'Solar Access', tool: 'solar_access' },
+  {
+    id: 'irradiance_map',
+    icon: <Sun size={18} strokeWidth={1.5} />,
+    label: 'Irradiance Map',
+    sub: [
+      { icon: <Eye size={14} />, label: 'Show', tool: 'irradiance_show' as any },
+      { icon: <EyeOff size={14} />, label: 'Hide', tool: 'irradiance_hide' as any },
+    ]
+  },
+  {
+    id: 'solar_access',
+    icon: <SunDim size={18} strokeWidth={1.5} />,
+    label: 'Solar Access',
+    sub: [
+      { icon: <Eye size={14} />, label: 'Show', tool: 'solar_show' as any },
+      { icon: <EyeOff size={14} />, label: 'Hide', tool: 'solar_hide' as any },
+    ]
+  },
   { id: 'dimension', icon: <Ruler size={18} strokeWidth={1.5} />, label: 'Dimension', tool: 'dimension' },
   { id: 'lasso', icon: <Crosshair size={18} strokeWidth={1.5} />, label: 'Lasso Tool', tool: 'lasso' },
   { id: 'text', icon: <MessageSquare size={18} strokeWidth={1.5} />, label: 'Text Box', tool: 'text_block' },
@@ -113,6 +132,29 @@ export default function LeftToolbar() {
 
   const handleSubClick = (subTool: ToolType) => {
     // Handle special analysis tools
+    const sTool = subTool as string;
+    if (sTool === 'irradiance_show') {
+      setShowIrradianceMap(true);
+      if (Object.keys(solarAccess).length === 0 || solarAccessStale) runSolarAnalysis();
+      setOpenSub(null);
+      return;
+    }
+    if (sTool === 'irradiance_hide') {
+      setShowIrradianceMap(false);
+      setOpenSub(null);
+      return;
+    }
+    if (sTool === 'solar_show') {
+      setSolarAccessRun(true);
+      if (Object.keys(solarAccess).length === 0 || solarAccessStale) runSolarAnalysis();
+      setOpenSub(null);
+      return;
+    }
+    if (sTool === 'solar_hide') {
+      setSolarAccessRun(false);
+      setOpenSub(null);
+      return;
+    }
     if (subTool === 'irradiance_map') {
       const turningOn = !showIrradianceMap;
       setShowIrradianceMap(turningOn);
@@ -133,6 +175,8 @@ export default function LeftToolbar() {
   };
 
   const isActive = (tool: ToolDef) => {
+    if (tool.id === 'irradiance_map') return showIrradianceMap;
+    if (tool.id === 'solar_access') return solarAccessRun;
     if (tool.tool && tool.tool === activeTool) return true;
     if (tool.sub) {
       // Check if any sub-tool is active
@@ -146,6 +190,11 @@ export default function LeftToolbar() {
   };
 
   const isSubActive = (subTool: ToolType) => {
+    const sTool = subTool as string;
+    if (sTool === 'irradiance_show') return showIrradianceMap;
+    if (sTool === 'irradiance_hide') return !showIrradianceMap;
+    if (sTool === 'solar_show') return solarAccessRun;
+    if (sTool === 'solar_hide') return !solarAccessRun;
     if (subTool === 'irradiance_map') return showIrradianceMap;
     if (subTool === 'solar_access') return solarAccessRun;
     return activeTool === subTool;

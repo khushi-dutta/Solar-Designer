@@ -17,6 +17,10 @@ export interface PanelPosition {
   isShaded: boolean;
   shadingPercent: number;
   stringId: number;
+  sectionId?: string;
+  tiltDeg?: number;
+  azimuthDeg?: number;
+  elevation?: number;
 }
 
 export interface PanelLayoutResult {

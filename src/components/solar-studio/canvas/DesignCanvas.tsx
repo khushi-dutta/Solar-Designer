@@ -293,7 +293,7 @@ export default function DesignCanvas() {
     }
 
     // ─── ROOF DRAWING TOOLS ──────────────────────────────────────────
-    if (tool === 'model_flat' || tool === 'model_pitch' || tool === 'model_draw' || tool === 'model_ground') {
+    if (tool === 'model_flat' || tool === 'model_pitch' || tool === 'model_draw' || tool === 'model_ground' || tool === 'model_carport' || tool === 'model_bike_shelter') {
       if (!store.isDrawing) {
         store.setIsDrawing(true);
         store.addDrawingVertex(point);
@@ -538,6 +538,7 @@ export default function DesignCanvas() {
     let height = 3;
     let tilt = 0;
     let templateType: any = 'tilted_mount';
+    let structureType: any = 'default';
     
     if (store.activeTool === 'model_pitch') {
       baseHeight = 0;
@@ -549,6 +550,18 @@ export default function DesignCanvas() {
       height = 0;
       tilt = 0;
       templateType = 'ground_mount';
+    } else if (store.activeTool === 'model_carport') {
+      baseHeight = 3.0;
+      height = 0.2;
+      tilt = 5;
+      templateType = 'tilted_mount';
+      structureType = 'carport';
+    } else if (store.activeTool === 'model_bike_shelter') {
+      baseHeight = 2.3;
+      height = 0.2;
+      tilt = 10;
+      templateType = 'tilted_mount';
+      structureType = 'bike_shelter';
     } else { // model_flat
       baseHeight = 0;
       height = 3;
@@ -568,7 +581,7 @@ export default function DesignCanvas() {
       flashType: false,
       baseHeight,
       templateType,
-      structureType: 'default',
+      structureType,
       color: ROOF_COLORS[colorIdx],
     };
     store.addRoof(roof);
@@ -695,13 +708,22 @@ export default function DesignCanvas() {
       return;
     }
 
-    if (tool === 'obstruction_tree') {
+    if (tool === 'obstruction_tree' || tool === 'obstruction_car' || tool === 'obstruction_motorcycle') {
       const newId = uid();
+      let type: any = 'tree';
+      let height = 5;
+      let width = 2.5;
+      let radius = 2.5;
+      if (tool === 'obstruction_car') {
+        type = 'car'; height = 1.6; width = 2.0; radius = 4.5;
+      } else if (tool === 'obstruction_motorcycle') {
+        type = 'motorcycle'; height = 1.2; width = 0.8; radius = 2.0;
+      }
       store.addObstruction({
-        id: newId, type: 'tree', roofId,
-        vertices: [], center: point, height: 5,
+        id: newId, type, roofId,
+        vertices: [], center: point, height, width, radius,
         trunkHeight: 3, crownHeight: 4, crownRadius: 2.5,
-        treeModel: 'ficus',
+        treeModel: 'ficus', azimuth: 0,
       });
       store.setActiveTool('select');
       store.selectObjects([newId], 'obstruction');
@@ -1160,8 +1182,18 @@ export default function DesignCanvas() {
               );
             }
 
-            if (obs.type === 'tree' && obs.center) {
-              const crownR = (obs.crownRadius || 2.5) * store.pxPerMeter;
+            if ((obs.type === 'tree' || obs.type === 'car' || obs.type === 'motorcycle') && obs.center) {
+              const isCar = obs.type === 'car';
+              const isMotorcycle = obs.type === 'motorcycle';
+              const r = isCar
+                ? Math.max((obs.width || 2.0) / 2, (obs.length || obs.radius || 4.5) / 2) * store.pxPerMeter
+                : isMotorcycle
+                ? Math.max((obs.width || 0.8) / 2, (obs.length || obs.radius || 2.0) / 2) * store.pxPerMeter
+                : (obs.radius || 2.5) * store.pxPerMeter;
+              const icon = isCar ? '🚗' : isMotorcycle ? '🏍️' : '🌳';
+              const color = isCar ? '#3b82f6' : isMotorcycle ? '#f59e0b' : '#16a34a';
+              const bgColor = isCar ? '#3b82f633' : isMotorcycle ? '#f59e0b33' : '#16a34a33';
+
               return (
                 <Group key={obs.id} x={obs.center.x} y={obs.center.y} draggable={store.activeTool === 'select'}
                   onDragEnd={(e) => {
@@ -1172,17 +1204,16 @@ export default function DesignCanvas() {
                   onClick={(e) => { if (store.activeTool === 'select') { e.cancelBubble = true; store.selectObjects([obs.id], 'obstruction'); } }}
                   onTap={(e) => { if (store.activeTool === 'select') { e.cancelBubble = true; store.selectObjects([obs.id], 'obstruction'); } }}
                 >
-                  <Circle radius={crownR} fill="#16a34a33" stroke={isSelected ? '#fbbf24' : '#16a34a'} strokeWidth={isSelected ? 3 : 1.5} hitStrokeWidth={15}
+                  <Circle radius={r} fill={bgColor} stroke={isSelected ? '#fbbf24' : color} strokeWidth={isSelected ? 3 : 1.5} hitStrokeWidth={15}
                     id={obs.id} name="obstruction" data-type="obstruction" />
-                  <Circle radius={crownR * 0.35} fill="#8b6b4a55" stroke="#8b6b4a" strokeWidth={1} />
                   {store.layers.obstructionLabels && (
-                    <Text text={`🌳 ${obs.treeModel || 'tree'}`} fontSize={9} fill="#16a34a" y={-crownR - 12} x={-20} listening={false} />
+                    <Text text={`${icon} ${obs.type}`} fontSize={10} fill={color} y={-r - 14} x={-20} listening={false} />
                   )}
                 </Group>
               );
             }
 
-            if (obs.type === 'walkway' && obs.vertices.length >= 4) {
+            if (obs.type === 'walkway' && obs.vertices && obs.vertices.length >= 4) {
               const flat = obs.vertices.flatMap(v => [v.x, v.y]);
               return (
                 <Group key={obs.id}
@@ -1220,7 +1251,7 @@ export default function DesignCanvas() {
               );
             }
 
-            if (obs.type === 'safety_line' || obs.type === 'property_line') {
+            if ((obs.type === 'safety_line' || obs.type === 'property_line') && obs.vertices) {
               const flat = obs.vertices.flatMap(v => [v.x, v.y]);
               return (
                 <Line key={obs.id} id={obs.id} name="obstruction" data-type="obstruction"
@@ -1241,7 +1272,7 @@ export default function DesignCanvas() {
               );
             }
 
-            if (obs.type === 'handrail') {
+            if (obs.type === 'handrail' && obs.vertices) {
               const flat = obs.vertices.flatMap(v => [v.x, v.y]);
               const isSelected = store.selectedIds.includes(obs.id);
               return (
@@ -1262,7 +1293,7 @@ export default function DesignCanvas() {
               );
             }
 
-            if (obs.type === 'ladder' && obs.vertices.length === 2) {
+            if (obs.type === 'ladder' && obs.vertices && obs.vertices.length === 2) {
               const flat = obs.vertices.flatMap(v => [v.x, v.y]);
               return (
                 <Line key={obs.id} id={obs.id} name="obstruction" data-type="obstruction"
@@ -1284,7 +1315,7 @@ export default function DesignCanvas() {
             }
 
             // Polygon / Rectangle
-            if (obs.vertices.length >= 3) {
+            if (obs.vertices && obs.vertices.length >= 3) {
               const flat = obs.vertices.flatMap(v => [v.x, v.y]);
               return (
                 <Line key={obs.id} id={obs.id} name="obstruction" data-type="obstruction"
@@ -1352,7 +1383,7 @@ export default function DesignCanvas() {
                 );
               }
 
-              if (obs.vertices.length >= 2) {
+              if (obs.vertices && obs.vertices.length >= 2) {
                 const flat = obs.vertices.flatMap(v => [v.x, v.y]);
                 const pts = calculatePolygonShadow(flat, obs.height || 0.6, shadowVec);
                 if (pts.length === 0) return null;
@@ -1383,7 +1414,7 @@ export default function DesignCanvas() {
               // is a separate roof-face overlay and does not recolour panels.
               const fill = store.layers.stringing && moduleStringColorMap.has(mod.id)
                 ? moduleStringColorMap.get(mod.id)!
-                : (store.solarAccessRun || store.irradianceMap.enabled) && solarPct !== undefined
+                : store.solarAccessRun && solarPct !== undefined
                   ? solarAccessColor(solarPct)
                   : '#1e3a5f';
               return (

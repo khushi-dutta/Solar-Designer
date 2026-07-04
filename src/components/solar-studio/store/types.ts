@@ -10,13 +10,14 @@ export interface Point2D { x: number; y: number; }
 
 export type ToolType =
   | 'select'
-  | 'model_flat' | 'model_pitch' | 'model_draw' | 'model_ground'
+  | 'model_flat' | 'model_pitch' | 'model_draw' | 'model_ground' | 'model_carport' | 'model_bike_shelter'
   | 'obstruction_cylinder' | 'obstruction_polygon' | 'obstruction_rectangle'
   | 'obstruction_safety_line' | 'obstruction_property_line'
   | 'obstruction_handrail' | 'obstruction_walkway' | 'obstruction_tree'
   | 'obstruction_tank' | 'obstruction_dish' | 'obstruction_chimney'
   | 'obstruction_elevated' | 'obstruction_building' | 'obstruction_solar_wh'
   | 'obstruction_ladder' | 'obstruction_windmill' | 'obstruction_other'
+  | 'obstruction_car' | 'obstruction_motorcycle'
   | 'module_add' | 'module_delete' | 'module_toggle'
   | 'component_inverter'
   | 'dimension'
@@ -29,7 +30,7 @@ export type ToolType =
 
 export type ViewMode = '2d' | '3d' | 'sld';
 export type TemplateType = 'tilted_mount' | 'roof_mount' | 'ew_tracking' | 'ground_mount';
-export type StructureType = 'default' | 'pergola' | 'tata_power' | 'relay_rack' | 'textile_2500';
+export type StructureType = 'default' | 'pergola' | 'tata_power' | 'relay_rack' | 'textile_2500' | 'carport' | 'bike_shelter';
 export type Orientation = 'portrait' | 'landscape';
 export type TreeModelType = 'ficus' | 'pine' | 'acacia' | 'oak' | 'cherry';
 
@@ -190,7 +191,8 @@ export type ObstructionType =
   | 'handrail' | 'walkway' | 'tree'
   | 'tank' | 'dish' | 'chimney'
   | 'elevated' | 'building' | 'solar_wh'
-  | 'ladder' | 'windmill' | 'other';
+  | 'ladder' | 'windmill' | 'other'
+  | 'car' | 'motorcycle';
 
 export interface DesignObstruction {
   id: string;

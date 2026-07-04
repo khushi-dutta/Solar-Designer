@@ -2,9 +2,11 @@
 // 3D View — Three.js Scene for the Design Studio
 // =============================================================================
 
-import { useMemo, useState, Suspense, useRef, useEffect } from 'react';
+import React, { useMemo, useState, Suspense, useRef, useEffect } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { OrbitControls, PerspectiveCamera, Sky, Stars, Text as DreiText, Line as DreiLine } from '@react-three/drei';
+import { OrbitControls, PerspectiveCamera, Sky, Stars, Text as DreiText, Line as DreiLine, useGLTF } from '@react-three/drei';
+useGLTF.preload('/car/car.glb');
+useGLTF.preload('/motocycle/motor.glb');
 import * as THREE from 'three';
 import earcut from 'earcut';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
@@ -455,7 +457,7 @@ export default function ThreeJSView() {
           {/* {store.sunSimulation?.enabled && <SunPaths3D store={store} />} */}
 
           {/* Roofs */}
-          {store.roofs.map(roof => <Roof3D key={roof.id} roof={roof} pxPerMeter={store.pxPerMeter} hour={hour} getIrradianceColor={getIrradianceColor} />)}
+          {store.roofs.map(roof => <Roof3D key={`${roof.id}-${roof.height}-${roof.baseHeight}-${roof.tilt}-${roof.azimuth}-${roof.parapetHeight}-${roof.parapetThickness}-${roof.setbackInside}-${roof.vertices?.length ?? 0}-${JSON.stringify(roof.vertices || [])}`} roof={roof} pxPerMeter={store.pxPerMeter} hour={hour} getIrradianceColor={getIrradianceColor} />)}
 
           {/* Modules */}
           {store.subArrays.map(sa => <StructureSystem3DWrapper key={sa.id} sa={sa} store={store} hour={hour} getIrradianceColor={getIrradianceColor} stringColorMap={moduleStringColorMap} controlsRef={controlsRef} />)}
@@ -1070,58 +1072,126 @@ function Roof3D({ roof, pxPerMeter, hour, getIrradianceColor }: { roof: any; pxP
 
   return (
     <group position={[center.x, 0, center.y]}>
-      {/* Building walls */}
-      <group position={[0, baseHeight, 0]}>
-        <mesh 
-          geometry={wallData.geo} 
-          castShadow 
-          receiveShadow
-          onClick={(e) => { 
-            e.stopPropagation(); 
+      {/* Building walls or Carport/Bike Shelter columns */}
+      {(roof.structureType === 'carport' || roof.structureType === 'bike_shelter') ? (
+        <group position={[0, 0, 0]}>
+          {(() => {
+            const isBike = roof.structureType === 'bike_shelter';
+            const radius = isBike ? 0.08 : 0.14;
+            const h = baseHeight + buildingHeight;
+            const steelColor = isBike ? "#475569" : "#1e293b";
+            const maxSpan = isBike ? 3.5 : 5.0; // meters between pillars
+            const pillars: THREE.Vector3[] = [];
+            const beams: { start: THREE.Vector3; end: THREE.Vector3; len: number; angle: number }[] = [];
 
-            if (store.activeTool === 'component_inverter' && e.point) {
-              const projType = store.projectConfig?.type;
-              const defaultSpec =
-                INVERTER_DATABASE.find((i: any) => i.id === store.projectConfig?.defaultInverterId) ||
-                INVERTER_DATABASE.find((i: any) => matchesProjectType(i, projType)) ||
-                INVERTER_DATABASE[0];
+            const n = roof.vertices.length;
+            for (let i = 0; i < n; i++) {
+              const v1 = roof.vertices[i];
+              const v2 = roof.vertices[(i + 1) % n];
+              const p1 = new THREE.Vector3((v1.x / pxPerMeter) - center.x, h, (v1.y / pxPerMeter) - center.y);
+              const p2 = new THREE.Vector3((v2.x / pxPerMeter) - center.x, h, (v2.y / pxPerMeter) - center.y);
+              
+              pillars.push(new THREE.Vector3(p1.x, 0, p1.z));
 
-              const mount = computeWallMount(roof, e.point, store.pxPerMeter);
-              if (mount) {
-                store.addInverter({
-                  id: crypto.randomUUID(),
-                  inverterSpecId: defaultSpec.id,
-                  x: mount.x,
-                  y: mount.y,
-                  elevation: mount.elevation,
-                  rotation: mount.rotation,
-                  mountType: 'wall',
-                  roofId: roof.id,
-                  wallIndex: mount.wallIndex,
-                  quantity: 1,
-                  strings: [],
-                });
-                store.setActiveTool('select');
+              const dist = p1.distanceTo(p2);
+              const angle = Math.atan2(p2.x - p1.x, p2.z - p1.z);
+              beams.push({ start: p1, end: p2, len: dist, angle });
+
+              const bays = Math.floor(dist / maxSpan);
+              if (bays > 0) {
+                const step = 1 / (bays + 1);
+                for (let j = 1; j <= bays; j++) {
+                  const interp = p1.clone().lerp(p2, j * step);
+                  pillars.push(new THREE.Vector3(interp.x, 0, interp.z));
+                }
               }
-              return;
             }
 
-            store.selectObjects([roof.id], 'roof'); 
-          }}
-        >
-          <meshStandardMaterial 
-            color="#e5e7eb"
-            roughness={0.9}
-            metalness={0.0}
-            side={THREE.DoubleSide}
-          />
-        </mesh>
-        
-        {/* Wall edges */}
-        <lineSegments geometry={new THREE.EdgesGeometry(wallData.geo)}>
-          <lineBasicMaterial color="#94a3b8" />
-        </lineSegments>
-      </group>
+            return (
+              <>
+                {/* Support Columns & Concrete Foundations */}
+                {pillars.map((p, idx) => (
+                  <group key={`pillar-grp-${idx}`} position={[p.x, 0, p.z]}>
+                    {/* Concrete Pedestal / Footing */}
+                    <mesh position={[0, 0.15, 0]} castShadow receiveShadow>
+                      <cylinderGeometry args={[radius * 2.2, radius * 2.5, 0.3, 16]} />
+                      <meshStandardMaterial color="#94a3b8" roughness={0.9} />
+                    </mesh>
+                    {/* Steel Pillar */}
+                    <mesh position={[0, h / 2, 0]} castShadow receiveShadow>
+                      <cylinderGeometry args={[radius, radius, h, 16]} />
+                      <meshStandardMaterial color={steelColor} metalness={0.8} roughness={0.25} />
+                    </mesh>
+                  </group>
+                ))}
+
+                {/* Horizontal Steel Under-beams / Rafters */}
+                {beams.map((b, idx) => {
+                  const mid = b.start.clone().lerp(b.end, 0.5);
+                  return (
+                    <mesh key={`beam-${idx}`} position={[mid.x, h - (isBike ? 0.06 : 0.12), mid.z]} rotation={[0, b.angle, 0]} castShadow>
+                      <boxGeometry args={[isBike ? 0.1 : 0.2, isBike ? 0.12 : 0.24, b.len]} />
+                      <meshStandardMaterial color={steelColor} metalness={0.8} roughness={0.25} />
+                    </mesh>
+                  );
+                })}
+              </>
+            );
+          })()}
+        </group>
+      ) : (
+        <group position={[0, baseHeight, 0]}>
+          <mesh 
+            geometry={wallData.geo} 
+            castShadow 
+            receiveShadow
+            onClick={(e) => { 
+              e.stopPropagation(); 
+
+              if (store.activeTool === 'component_inverter' && e.point) {
+                const projType = store.projectConfig?.type;
+                const defaultSpec =
+                  INVERTER_DATABASE.find((i: any) => i.id === store.projectConfig?.defaultInverterId) ||
+                  INVERTER_DATABASE.find((i: any) => matchesProjectType(i, projType)) ||
+                  INVERTER_DATABASE[0];
+
+                const mount = computeWallMount(roof, e.point, store.pxPerMeter);
+                if (mount) {
+                  store.addInverter({
+                    id: crypto.randomUUID(),
+                    inverterSpecId: defaultSpec.id,
+                    x: mount.x,
+                    y: mount.y,
+                    elevation: mount.elevation,
+                    rotation: mount.rotation,
+                    mountType: 'wall',
+                    roofId: roof.id,
+                    wallIndex: mount.wallIndex,
+                    quantity: 1,
+                    strings: [],
+                  });
+                  store.setActiveTool('select');
+                }
+                return;
+              }
+
+              store.selectObjects([roof.id], 'roof'); 
+            }}
+          >
+            <meshStandardMaterial 
+              color="#e5e7eb"
+              roughness={0.9}
+              metalness={0.0}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+          
+          {/* Wall edges */}
+          <lineSegments geometry={new THREE.EdgesGeometry(wallData.geo)}>
+            <lineBasicMaterial color="#94a3b8" />
+          </lineSegments>
+        </group>
+      )}
 
       {/* Roof surface - positioned on top of walls */}
       <group position={[0, baseHeight, 0]}>
@@ -1274,6 +1344,7 @@ function StructureSystem3DWrapper({ sa, store, hour, getIrradianceColor, stringC
   const dragRef = useRef<THREE.Group>(null);
   const pxPerMeter = store.pxPerMeter;
 
+  if (!sa.modules || sa.modules.length === 0) return null;
   const cx = sa.modules.reduce((sum: number, m: any) => sum + m.x, 0) / Math.max(1, sa.modules.length) / pxPerMeter;
   const cy = sa.modules.reduce((sum: number, m: any) => sum + m.y, 0) / Math.max(1, sa.modules.length) / pxPerMeter;
 
@@ -1360,7 +1431,10 @@ function StructureSystem3DWrapper({ sa, store, hour, getIrradianceColor, stringC
            }
         }}
       >
-        <StructureSystem3D sa={sa} store={store} hour={hour} getIrradianceColor={getIrradianceColor} stringColorMap={stringColorMap} />
+        <StructureSystem3D 
+          key={`${sa.id}-${sa.tableRows}-${sa.tableCols}-${sa.rowSpacing}-${sa.tableSpacing}-${sa.tilt}-${sa.azimuth}-${sa.mountHeight}-${sa.structureType}-${sa.templateType}-${sa.modules?.length ?? 0}`} 
+          sa={sa} store={store} hour={hour} getIrradianceColor={getIrradianceColor} stringColorMap={stringColorMap} 
+        />
       </group>
 
       {isDragging && dragPos && activeRoof && (
@@ -1385,7 +1459,7 @@ function StructureSystem3D({ sa, store, stringColorMap }: { sa: DesignSubArray; 
 
   // Find the roof this subarray belongs to
   const roof = store.roofs.find((r: any) => r.id === sa.roofId);
-  if (!roof) return null;
+  if (!roof || !roof.vertices || !sa.modules || sa.modules.length === 0) return null;
   
   const roofHeight = (roof.baseHeight || 0) + (roof.height || 3) + 0.2;
   const mountingConfig = resolveMountingConfig(sa);
@@ -1475,16 +1549,20 @@ const panelGeo = useMemo(() => {
           clearcoatRoughness={0.12}
         />
       </instancedMesh>
-      <StructureMemberInstances assembly={assembly} structureType={mountingConfig.structureType} />
-      {assembly.foundations.map((foundation, index) => (
+      <StructureMemberInstances assembly={assembly} structureType={mountingConfig.structureType} roofStructureType={roof.structureType} />
+      {(roof.structureType !== 'carport' && roof.structureType !== 'bike_shelter') && assembly.foundations.map((foundation, index) => (
         <Foundation3D key={`${sa.id}-foundation-${index}`} foundation={foundation} />
       ))}
     </group>
   );
 }
 
-function StructureMemberInstances({ assembly, structureType }: { assembly: StructuralAssembly; structureType?: string }) {
-  const staticMembers = assembly.members.filter(m => !(structureType === 'sat_single_axis' && ['torque_tube', 'bearing', 'drive_unit'].includes(m.type)));
+function StructureMemberInstances({ assembly, structureType, roofStructureType }: { assembly: StructuralAssembly; structureType?: string; roofStructureType?: string }) {
+  const isCanopy = roofStructureType === 'carport' || roofStructureType === 'bike_shelter';
+  const staticMembers = assembly.members.filter(m => {
+    if (isCanopy && m.type === 'column') return false; // Hide individual ground poles under open canopies
+    return !(structureType === 'sat_single_axis' && ['torque_tube', 'bearing', 'drive_unit'].includes(m.type));
+  });
   const trackerMembers = assembly.members.filter(m => structureType === 'sat_single_axis' && ['torque_tube', 'bearing', 'drive_unit'].includes(m.type));
 
   return (
@@ -1510,6 +1588,7 @@ function buildPanelSeatMap(
   roofAzimuthRad: number,
   roofCenter: {x: number, y: number}): Map<string, number> {
   const seats = new Map<string, number>();
+  if (!subArray.modules) return seats;
   const grouped = new Map<string, DesignSubArray['modules']>();
 
   for (const module of subArray.modules) {
@@ -1583,6 +1662,7 @@ function buildPanelSeatMap(
 
 function buildEastWestPanelTiltMap(subArray: DesignSubArray, pxPerMeter: number, tiltRad: number): Map<string, number> {
   const tilts = new Map<string, number>();
+  if (!subArray.modules) return tilts;
   if (resolveMountingConfig(subArray).structureType !== 'east_west') return tilts;
 
   const grouped = new Map<string, DesignSubArray['modules']>();
@@ -2100,6 +2180,205 @@ function ProceduralTree3D({ tH, cH, cR, type }: { tH: number, cH: number, cR: nu
   );
 }
 
+function ProceduralCar3D() {
+  return (
+    <group>
+      {/* Chassis Bottom / Underbody */}
+      <mesh position={[0, 0.4, 0]} castShadow receiveShadow>
+        <boxGeometry args={[1.8, 0.4, 4.4]} />
+        <meshStandardMaterial color="#1e3a8a" metalness={0.7} roughness={0.3} />
+      </mesh>
+      {/* Main Body */}
+      <mesh position={[0, 0.7, 0]} castShadow receiveShadow>
+        <boxGeometry args={[1.85, 0.5, 4.2]} />
+        <meshStandardMaterial color="#2563eb" metalness={0.8} roughness={0.2} />
+      </mesh>
+      {/* Cabin / Roof */}
+      <mesh position={[0, 1.25, -0.1]} castShadow receiveShadow>
+        <boxGeometry args={[1.6, 0.65, 2.5]} />
+        <meshStandardMaterial color="#1e293b" metalness={0.9} roughness={0.1} />
+      </mesh>
+      {/* Windshield Glass */}
+      <mesh position={[0, 1.25, 1.18]} rotation={[0.4, 0, 0]}>
+        <boxGeometry args={[1.5, 0.65, 0.05]} />
+        <meshPhysicalMaterial color="#38bdf8" transmission={0.6} opacity={0.8} transparent roughness={0.1} />
+      </mesh>
+      {/* Rear Window Glass */}
+      <mesh position={[0, 1.25, -1.38]} rotation={[-0.4, 0, 0]}>
+        <boxGeometry args={[1.5, 0.6, 0.05]} />
+        <meshPhysicalMaterial color="#38bdf8" transmission={0.6} opacity={0.8} transparent roughness={0.1} />
+      </mesh>
+      {/* 4 Wheels */}
+      {[[-0.9, 0.35, 1.3], [0.9, 0.35, 1.3], [-0.9, 0.35, -1.3], [0.9, 0.35, -1.3]].map(([wx, wy, wz], idx) => (
+        <group key={`wheel-${idx}`} position={[wx, wy, wz]} rotation={[0, 0, Math.PI / 2]}>
+          {/* Tire */}
+          <mesh castShadow receiveShadow>
+            <cylinderGeometry args={[0.35, 0.35, 0.25, 24]} />
+            <meshStandardMaterial color="#0f172a" roughness={0.9} />
+          </mesh>
+          {/* Alloy Wheel Rim */}
+          <mesh position={[idx % 2 === 0 ? -0.05 : 0.05, 0, 0]}>
+            <cylinderGeometry args={[0.22, 0.22, 0.26, 16]} />
+            <meshStandardMaterial color="#cbd5e1" metalness={0.9} roughness={0.2} />
+          </mesh>
+        </group>
+      ))}
+      {/* Headlights */}
+      <mesh position={[-0.6, 0.75, 2.11]}>
+        <boxGeometry args={[0.3, 0.15, 0.05]} />
+        <meshBasicMaterial color="#fef08a" />
+      </mesh>
+      <mesh position={[0.6, 0.75, 2.11]}>
+        <boxGeometry args={[0.3, 0.15, 0.05]} />
+        <meshBasicMaterial color="#fef08a" />
+      </mesh>
+      {/* Taillights */}
+      <mesh position={[-0.6, 0.75, -2.11]}>
+        <boxGeometry args={[0.35, 0.12, 0.05]} />
+        <meshBasicMaterial color="#ef4444" />
+      </mesh>
+      <mesh position={[0.6, 0.75, -2.11]}>
+        <boxGeometry args={[0.35, 0.12, 0.05]} />
+        <meshBasicMaterial color="#ef4444" />
+      </mesh>
+    </group>
+  );
+}
+
+class Safe3DWrapper extends React.Component<{ fallback: React.ReactNode; children: React.ReactNode }, { hasError: boolean }> {
+  constructor(props: any) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    if (this.state.hasError) return this.props.fallback;
+    return this.props.children;
+  }
+}
+
+function GLTFCarModel() {
+  const { scene } = useGLTF('/car/car.glb');
+  const { cloned, xOffset, yOffset, zOffset } = useMemo(() => {
+    const s = scene.clone();
+    s.traverse((node: any) => {
+      if (node.isMesh) {
+        node.castShadow = true;
+        node.receiveShadow = true;
+      }
+    });
+    
+    // Scale SUV to realistic dimensions (~5m length)
+    s.scale.set(0.35, 0.35, 0.35);
+    s.rotation.set(0, Math.PI / 2, 0);
+    s.updateMatrixWorld(true);
+    
+    // Recompute bounding box after scale & rotation to find exact floor level (minY) and center
+    const box = new THREE.Box3().setFromObject(s);
+    const center = box.getCenter(new THREE.Vector3());
+    const minY = box.min.y !== Infinity ? box.min.y : 0;
+    
+    return { 
+      cloned: s, 
+      xOffset: -center.x, 
+      yOffset: -minY, 
+      zOffset: -center.z 
+    };
+  }, [scene]);
+
+  return (
+    <group position={[xOffset, yOffset, zOffset]}>
+      <primitive object={cloned} />
+    </group>
+  );
+}
+
+function Car3D() {
+  return (
+    <Safe3DWrapper fallback={<ProceduralCar3D />}>
+      <Suspense fallback={<ProceduralCar3D />}>
+        <GLTFCarModel />
+      </Suspense>
+    </Safe3DWrapper>
+  );
+}
+
+function ProceduralMotorbike3D() {
+  return (
+    <group>
+      {/* Wheels */}
+      {[[-0.75, 0.35, 0], [0.75, 0.35, 0]].map(([wx, wy, wz], idx) => (
+        <group key={`moto-wheel-${idx}`} position={[wx, wy, wz]} rotation={[0, 0, 0]}>
+          <mesh castShadow receiveShadow>
+            <torusGeometry args={[0.35, 0.06, 12, 24]} />
+            <meshStandardMaterial color="#0f172a" roughness={0.9} />
+          </mesh>
+          <mesh rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[0.22, 0.22, 0.1, 16]} />
+            <meshStandardMaterial color="#cbd5e1" metalness={0.8} roughness={0.2} />
+          </mesh>
+        </group>
+      ))}
+      {/* Engine & Lower Body */}
+      <mesh position={[0, 0.45, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.8, 0.35, 0.35]} />
+        <meshStandardMaterial color="#334155" metalness={0.9} roughness={0.3} />
+      </mesh>
+      {/* Fuel Tank & Fairing */}
+      <mesh position={[0.15, 0.75, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.65, 0.3, 0.4]} />
+        <meshStandardMaterial color="#dc2626" metalness={0.7} roughness={0.2} />
+      </mesh>
+      {/* Seat */}
+      <mesh position={[-0.35, 0.75, 0]} castShadow>
+        <boxGeometry args={[0.6, 0.12, 0.3]} />
+        <meshStandardMaterial color="#1e293b" roughness={0.8} />
+      </mesh>
+      {/* Front Forks & Handlebars */}
+      <mesh position={[0.65, 0.75, 0]} rotation={[0, 0, -0.3]} castShadow>
+        <cylinderGeometry args={[0.025, 0.025, 0.8, 8]} />
+        <meshStandardMaterial color="#94a3b8" metalness={0.8} />
+      </mesh>
+      <mesh position={[0.6, 1.05, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+        <cylinderGeometry args={[0.018, 0.018, 0.65, 8]} />
+        <meshStandardMaterial color="#0f172a" />
+      </mesh>
+      {/* Headlight */}
+      <mesh position={[0.85, 0.85, 0]}>
+        <boxGeometry args={[0.1, 0.18, 0.2]} />
+        <meshBasicMaterial color="#fef08a" />
+      </mesh>
+    </group>
+  );
+}
+
+function GLTFMotorbikeModel() {
+  const { scene } = useGLTF('/motocycle/motor.glb');
+  const cloned = useMemo(() => {
+    const s = scene.clone();
+    s.traverse((node: any) => {
+      if (node.isMesh) {
+        node.castShadow = true;
+        node.receiveShadow = true;
+      }
+    });
+    return s;
+  }, [scene]);
+  return <primitive object={cloned} scale={[1.1, 1.1, 1.1]} position={[0, 0, 0]} rotation={[0, Math.PI / 2, 0]} />;
+}
+
+function Motorbike3D() {
+  return (
+    <Safe3DWrapper fallback={<ProceduralMotorbike3D />}>
+      <Suspense fallback={<ProceduralMotorbike3D />}>
+        <GLTFMotorbikeModel />
+      </Suspense>
+    </Safe3DWrapper>
+  );
+}
+
 function Obstruction3DWrapper({ obs, pxPerMeter, store, controlsRef }: { obs: any; pxPerMeter: number; store: any; controlsRef: any }) {
   const isSelected = store.selectedIds.includes(obs.id);
   const dragRef = useRef<THREE.Group>(null);
@@ -2207,7 +2486,7 @@ function Obstruction3DWrapper({ obs, pxPerMeter, store, controlsRef }: { obs: an
            }
         }}
       >
-        <Obstruction3D obs={obs} pxPerMeter={pxPerMeter} store={store} />
+        <Obstruction3D key={`${obs.id}-${obs.height}-${obs.width}-${obs.length}-${obs.radius}-${obs.azimuth}-${obs.trunkHeight}-${obs.crownHeight}-${obs.crownRadius}-${obs.treeModel}-${obs.vertices?.length ?? 0}-${JSON.stringify(obs.vertices || [])}`} obs={obs} pxPerMeter={pxPerMeter} store={store} />
       </group>
 
       {isDragging && dragPos && activeRoof && (
@@ -2249,7 +2528,45 @@ function Obstruction3D({ obs, pxPerMeter, store }: { obs: any; pxPerMeter: numbe
     );
   }
 
-  if (obs.type === 'handrail' && obs.vertices.length >= 2) {
+  const getObsPos = (): [number, number, number] => {
+    if (obs.center) return [obs.center.x / pxPerMeter, roofHeight, obs.center.y / pxPerMeter];
+    if (obs.vertices && obs.vertices.length > 0) {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      obs.vertices.forEach((v: any) => {
+        minX = Math.min(minX, v.x); maxX = Math.max(maxX, v.x);
+        minY = Math.min(minY, v.y); maxY = Math.max(maxY, v.y);
+      });
+      return [(minX + maxX) / 2 / pxPerMeter, roofHeight, (minY + maxY) / 2 / pxPerMeter];
+    }
+    return [0, roofHeight, 0];
+  };
+
+  if ((obs.type === 'car' || obs.type === 'suv') && (obs.center || (obs.vertices && obs.vertices.length > 0))) {
+    const rot = ((obs.azimuth || 0) * Math.PI) / 180;
+    const scaleX = (obs.width || 2.0) / 2.0;
+    const scaleY = (obs.height || 1.6) / 1.6;
+    const scaleZ = (obs.length || obs.radius || 4.5) / 4.5;
+    return (
+      <group position={getObsPos()} rotation={[0, rot, 0]} scale={[scaleX, scaleY, scaleZ]}>
+        <Car3D />
+      </group>
+    );
+  }
+
+  if (obs.type === 'motorcycle' && (obs.center || (obs.vertices && obs.vertices.length > 0))) {
+    const rot = ((obs.azimuth || 0) * Math.PI) / 180;
+    const scaleX = (obs.width || 0.8) / 0.8;
+    const scaleY = (obs.height || 1.2) / 1.2;
+    const scaleZ = (obs.length || obs.radius || 2.0) / 2.0;
+    return (
+      <group position={getObsPos()} rotation={[0, rot, 0]} scale={[scaleX, scaleY, scaleZ]}>
+        <Motorbike3D />
+      </group>
+    );
+  }
+
+
+  if (obs.type === 'handrail' && obs.vertices && obs.vertices.length >= 2) {
     const height = obs.height || 1.1; // 1.1m is standard handrail height
     const railColor = "#374151"; // Blackish Silver Metal
     const baseColor = "#64748b"; // Industrial Grey
@@ -2370,17 +2687,17 @@ function Obstruction3D({ obs, pxPerMeter, store }: { obs: any; pxPerMeter: numbe
   if (obs.type === 'dish' && obs.center) return <Dish3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} />;
   if (obs.type === 'chimney' && obs.center) return <Chimney3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} />;
   if (obs.type === 'windmill' && obs.center) return <Windmill3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} />;
-  if (obs.type === 'building' && obs.vertices.length >= 3) return <GenericExtrusion3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} color="#d1d5db" roughness={0.9} />;
-  if (obs.type === 'elevated' && obs.vertices.length >= 3) return <GenericExtrusion3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} color="#9ca3af" metalness={0.4} roughness={0.6} />;
-  if (obs.type === 'other' && obs.vertices.length >= 3) return <GenericExtrusion3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} color="#9ca3af" roughness={0.7} />;
-  if (obs.type === 'solar_wh' && obs.vertices.length >= 3) return <SolarWH3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} />;
-  if (obs.type === 'ladder' && obs.vertices.length >= 2) return <Ladder3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} />;
-  if (obs.type === 'walkway' && obs.vertices.length >= 3) return <Walkway3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} />;
-  if (obs.type === 'safety_line' && obs.vertices.length >= 2) return <SafetyLine3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} />;
-  if (obs.type === 'property_line' && obs.vertices.length >= 2) return <PropertyLine3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} />;
+  if (obs.type === 'building' && obs.vertices && obs.vertices.length >= 3) return <GenericExtrusion3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} color="#d1d5db" roughness={0.9} />;
+  if (obs.type === 'elevated' && obs.vertices && obs.vertices.length >= 3) return <GenericExtrusion3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} color="#9ca3af" metalness={0.4} roughness={0.6} />;
+  if (obs.type === 'other' && obs.vertices && obs.vertices.length >= 3) return <GenericExtrusion3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} color="#9ca3af" roughness={0.7} />;
+  if (obs.type === 'solar_wh' && obs.vertices && obs.vertices.length >= 3) return <SolarWH3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} />;
+  if (obs.type === 'ladder' && obs.vertices && obs.vertices.length >= 2) return <Ladder3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} />;
+  if (obs.type === 'walkway' && obs.vertices && obs.vertices.length >= 3) return <Walkway3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} />;
+  if (obs.type === 'safety_line' && obs.vertices && obs.vertices.length >= 2) return <SafetyLine3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} />;
+  if (obs.type === 'property_line' && obs.vertices && obs.vertices.length >= 2) return <PropertyLine3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} />;
 
   // Polygon/rectangle obstruction
-  if (obs.vertices.length >= 3) {
+  if (obs.vertices && obs.vertices.length >= 3) {
     const shape = new THREE.Shape();
     const pts = obs.vertices.map((v: any) => ({ x: v.x / pxPerMeter, y: v.y / pxPerMeter }));
     shape.moveTo(pts[0].x, pts[0].y);
@@ -2633,6 +2950,7 @@ function Windmill3D({ obs, roofHeight, pxPerMeter }: { obs: any; roofHeight: num
 }
 
 function GenericExtrusion3D({ obs, roofHeight, pxPerMeter, color, metalness = 0, roughness = 0.8 }: { obs: any; roofHeight: number; pxPerMeter: number, color: string, metalness?: number, roughness?: number }) {
+  if (!obs.vertices) return null;
   const h = obs.height || 0.6;
   const pts = obs.vertices.map((v: any) => ({ x: v.x / pxPerMeter, y: v.y / pxPerMeter }));
   if (pts.length < 3) return null;
@@ -2660,6 +2978,7 @@ function GenericExtrusion3D({ obs, roofHeight, pxPerMeter, color, metalness = 0,
 }
 
 function SolarWH3D({ obs, roofHeight, pxPerMeter }: { obs: any; roofHeight: number; pxPerMeter: number }) {
+  if (!obs.vertices) return null;
   const pts = obs.vertices.map((v: any) => ({ x: v.x / pxPerMeter, y: v.y / pxPerMeter }));
   if (pts.length < 3) return null;
   const centerX = pts.reduce((sum: number, p: any) => sum + p.x, 0) / pts.length;
@@ -2782,6 +3101,7 @@ function SolarWH3D({ obs, roofHeight, pxPerMeter }: { obs: any; roofHeight: numb
 }
 
 function Ladder3D({ obs, roofHeight, pxPerMeter }: { obs: any; roofHeight: number; pxPerMeter: number }) {
+  if (!obs.vertices) return null;
   const pts = obs.vertices.map((v: any) => ({ x: v.x / pxPerMeter, y: v.y / pxPerMeter }));
   if (pts.length < 2) return null;
   const p1 = pts[0];
@@ -2857,6 +3177,7 @@ function Ladder3D({ obs, roofHeight, pxPerMeter }: { obs: any; roofHeight: numbe
 }
 
 function Walkway3D({ obs, roofHeight, pxPerMeter }: { obs: any; roofHeight: number; pxPerMeter: number }) {
+  if (!obs.vertices || obs.vertices.length < 3) return null;
   const vts = JSON.stringify(obs.vertices);
   
   const shape = useMemo(() => {
@@ -2930,6 +3251,7 @@ function Walkway3D({ obs, roofHeight, pxPerMeter }: { obs: any; roofHeight: numb
 }
 
 function SafetyLine3D({ obs, roofHeight, pxPerMeter }: { obs: any; roofHeight: number; pxPerMeter: number }) {
+  if (!obs.vertices || obs.vertices.length < 2) return null;
   const vts = JSON.stringify(obs.vertices);
   
   const segments = useMemo(() => {
@@ -3003,6 +3325,7 @@ function SafetyLine3D({ obs, roofHeight, pxPerMeter }: { obs: any; roofHeight: n
 }
 
 function PropertyLine3D({ obs, roofHeight, pxPerMeter }: { obs: any; roofHeight: number; pxPerMeter: number }) {
+  if (!obs.vertices || obs.vertices.length < 2) return null;
   const vts = JSON.stringify(obs.vertices);
   
   const segments = useMemo(() => {

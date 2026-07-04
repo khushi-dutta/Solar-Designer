@@ -653,19 +653,19 @@ function RoofPanel({ roof }: { roof: DesignRoof }) {
           )}
         </div>
 
-        {(roof.templateType === 'roof_mount') && (
-          <div className="panel-field">
-            <span className="panel-label">Structure Type</span>
-            <select className="panel-select" value={roof.structureType}
-              onChange={e => handleUpdate({ structureType: e.target.value as any })}>
-              <option value="default">Default</option>
-              <option value="pergola">Pergola</option>
-              <option value="tata_power">Tata Power</option>
-              <option value="relay_rack">Relay Rack</option>
-              <option value="textile_2500">Textile 2500</option>
-            </select>
-          </div>
-        )}
+        <div className="panel-field">
+          <span className="panel-label">Structure Type</span>
+          <select className="panel-select" value={roof.structureType}
+            onChange={e => handleUpdate({ structureType: e.target.value as any })}>
+            <option value="default">Default Roof</option>
+            <option value="carport">Carport Canopy (3.0m)</option>
+            <option value="bike_shelter">Bike Shelter (2.3m)</option>
+            <option value="pergola">Pergola</option>
+            <option value="tata_power">Tata Power</option>
+            <option value="relay_rack">Relay Rack</option>
+            <option value="textile_2500">Textile 2500</option>
+          </select>
+        </div>
 
         <div className="panel-field-row">
           <span className="panel-label">Tilt (°)</span>
@@ -760,21 +760,50 @@ function ObstructionPanel({ obs }: { obs: DesignObstruction }) {
         <div className="panel-section-title">Obstruction — {obs.type}</div>
         <div className="panel-field-row">
           <span className="panel-label">Height (m)</span>
-          <input type="number" className="panel-input-sm" step={0.1} value={obs.height}
-            onChange={e => store.updateObstruction(obs.id, { height: Number(e.target.value) })} />
+          <input type="number" className="panel-input-sm" step={0.1} value={obs.height ?? ''}
+            onChange={e => {
+              const val = parseFloat(e.target.value);
+              if (!isNaN(val) && val >= 0) store.updateObstruction(obs.id, { height: val });
+            }} />
         </div>
-        {obs.radius !== undefined && (
+        {(obs.type === 'car' || obs.type === 'motorcycle') && (
+          <>
+            <div className="panel-field-row">
+              <span className="panel-label">Width (m)</span>
+              <input type="number" className="panel-input-sm" step={0.1} value={obs.width ?? (obs.type === 'motorcycle' ? 0.8 : 2.0)}
+                onChange={e => {
+                  const val = parseFloat(e.target.value);
+                  if (!isNaN(val) && val > 0) store.updateObstruction(obs.id, { width: val });
+                }} />
+            </div>
+            <div className="panel-field-row">
+              <span className="panel-label">Length (m)</span>
+              <input type="number" className="panel-input-sm" step={0.1} value={obs.length ?? obs.radius ?? (obs.type === 'motorcycle' ? 2.0 : 4.5)}
+                onChange={e => {
+                  const val = parseFloat(e.target.value);
+                  if (!isNaN(val) && val > 0) store.updateObstruction(obs.id, { length: val });
+                }} />
+            </div>
+          </>
+        )}
+        {obs.radius !== undefined && obs.type !== 'car' && obs.type !== 'motorcycle' && obs.type !== 'tree' && (
           <div className="panel-field-row">
             <span className="panel-label">Radius (px)</span>
-            <input type="number" className="panel-input-sm" value={obs.radius}
-              onChange={e => store.updateObstruction(obs.id, { radius: Number(e.target.value) })} />
+            <input type="number" className="panel-input-sm" step={1} value={obs.radius}
+              onChange={e => {
+                const val = parseFloat(e.target.value);
+                if (!isNaN(val) && val > 0) store.updateObstruction(obs.id, { radius: val });
+              }} />
           </div>
         )}
-        {['dish', 'windmill', 'chimney', 'tank', 'cylinder', 'ladder'].includes(obs.type) && (
+        {['dish', 'windmill', 'chimney', 'tank', 'cylinder', 'ladder', 'car', 'motorcycle'].includes(obs.type) && (
           <div className="panel-field-row">
             <span className="panel-label">Direction (deg)</span>
             <input type="number" className="panel-input-sm" value={obs.azimuth ?? 0}
-              onChange={e => store.updateObstruction(obs.id, { azimuth: Number(e.target.value) })} />
+              onChange={e => {
+                const val = parseFloat(e.target.value);
+                if (!isNaN(val)) store.updateObstruction(obs.id, { azimuth: val });
+              }} />
           </div>
         )}
         {obs.type === 'ladder' && (
@@ -802,6 +831,7 @@ function ObstructionPanel({ obs }: { obs: DesignObstruction }) {
           const cy = (minY + maxY) / 2;
 
           const handleResize = (w: number, l: number) => {
+            if (w <= 0 || l <= 0 || isNaN(w) || isNaN(l)) return;
             const hw = (w * store.pxPerMeter) / 2;
             const hl = (l * store.pxPerMeter) / 2;
             store.updateObstruction(obs.id, {
@@ -810,7 +840,9 @@ function ObstructionPanel({ obs }: { obs: DesignObstruction }) {
                 { x: cx + hw, y: cy - hl },
                 { x: cx + hw, y: cy + hl },
                 { x: cx - hw, y: cy + hl }
-              ]
+              ],
+              width: w,
+              length: l
             });
           };
 
@@ -819,12 +851,18 @@ function ObstructionPanel({ obs }: { obs: DesignObstruction }) {
               <div className="panel-field-row">
                 <span className="panel-label">Width (m)</span>
                 <input type="number" className="panel-input-sm" step={0.1} value={Number(currentWidth.toFixed(2))}
-                  onChange={e => handleResize(Number(e.target.value), currentLength)} />
+                  onChange={e => {
+                    const val = parseFloat(e.target.value);
+                    if (!isNaN(val) && val > 0) handleResize(val, currentLength);
+                  }} />
               </div>
               <div className="panel-field-row">
                 <span className="panel-label">Length (m)</span>
                 <input type="number" className="panel-input-sm" step={0.1} value={Number(currentLength.toFixed(2))}
-                  onChange={e => handleResize(currentWidth, Number(e.target.value))} />
+                  onChange={e => {
+                    const val = parseFloat(e.target.value);
+                    if (!isNaN(val) && val > 0) handleResize(currentWidth, val);
+                  }} />
               </div>
             </>
           );
@@ -865,17 +903,26 @@ function TreePanel({ obs }: { obs: DesignObstruction }) {
         <div className="panel-field-row">
           <span className="panel-label">Trunk Height (m)</span>
           <input type="number" className="panel-input-sm" step={0.5} value={obs.trunkHeight || 3}
-            onChange={e => store.updateObstruction(obs.id, { trunkHeight: Number(e.target.value) })} />
+            onChange={e => {
+              const val = parseFloat(e.target.value);
+              if (!isNaN(val) && val >= 0) store.updateObstruction(obs.id, { trunkHeight: val });
+            }} />
         </div>
         <div className="panel-field-row">
           <span className="panel-label">Crown Height (m)</span>
           <input type="number" className="panel-input-sm" step={0.5} value={obs.crownHeight || 4}
-            onChange={e => store.updateObstruction(obs.id, { crownHeight: Number(e.target.value) })} />
+            onChange={e => {
+              const val = parseFloat(e.target.value);
+              if (!isNaN(val) && val >= 0) store.updateObstruction(obs.id, { crownHeight: val });
+            }} />
         </div>
         <div className="panel-field-row">
           <span className="panel-label">Crown Radius (m)</span>
           <input type="number" className="panel-input-sm" step={0.5} value={obs.crownRadius || 2.5}
-            onChange={e => store.updateObstruction(obs.id, { crownRadius: Number(e.target.value) })} />
+            onChange={e => {
+              const val = parseFloat(e.target.value);
+              if (!isNaN(val) && val > 0) store.updateObstruction(obs.id, { crownRadius: val });
+            }} />
         </div>
       </div>
 

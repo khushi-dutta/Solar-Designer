@@ -116,7 +116,15 @@ export default function SolarDesignerPage() {
       });
 
       // Offset panel IDs for multi-section
-      const offsetPanels = result.panels.map(p => ({ ...p, id: allPanels.length + p.id }));
+      const elev = section.structureType === 'carport' ? 3.0 : section.structureType === 'bike_shelter' ? 2.3 : 0;
+      const offsetPanels = result.panels.map(p => ({
+        ...p,
+        id: allPanels.length + p.id,
+        sectionId: section.id,
+        tiltDeg: section.tiltDeg,
+        azimuthDeg: section.azimuthDeg,
+        elevation: elev,
+      }));
       allPanels = [...allPanels, ...offsetPanels];
       totalROofAreaSqM += result.roofAreaSqM;
       totalCoveredSqM += result.coveredAreaSqM;

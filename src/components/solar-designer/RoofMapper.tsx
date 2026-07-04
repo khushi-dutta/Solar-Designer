@@ -4,7 +4,7 @@ import 'leaflet/dist/leaflet.css';
 import 'leaflet-draw/dist/leaflet.draw.css';
 import L from 'leaflet';
 import 'leaflet-draw';
-import { Button, Input, Slider, Typography, Card, Tag, Tooltip } from 'antd';
+import { Button, Input, Slider, Typography, Card, Tag, Tooltip, Select } from 'antd';
 import { DeleteOutlined, PlusOutlined, ExclamationCircleOutlined, AimOutlined } from '@ant-design/icons';
 import { latlngToMeters, shoelaceAreaM2 } from './PanelLayoutEngine';
 
@@ -23,6 +23,7 @@ export interface RoofSection {
   usableAreaSqFt: number;
   color: string;
   obstructions: LatLng[][];
+  structureType?: 'roof' | 'carport' | 'bike_shelter';
 }
 
 interface RoofMapperProps {
@@ -105,6 +106,7 @@ function DrawControls({ sections, setSections, drawMode, setDrawMode }: {
           usableAreaSqFt: Math.round(areaSqFt * usableFactor),
           color: SECTION_COLORS[sections.length % SECTION_COLORS.length],
           obstructions: [],
+          structureType: 'roof',
         };
         setSections([...sections, newSection]);
       }
@@ -227,6 +229,21 @@ export default function RoofMapper({ address, lat = 28.6139, lng = 77.209, onCha
                   {sec.obstructions.length > 0 && (
                     <Tag color="red" className="text-xs">{sec.obstructions.length} obst.</Tag>
                   )}
+                </div>
+
+                <div className="mb-2">
+                  <Text className="text-xs block mb-1">Structure Type</Text>
+                  <Select
+                    size="small"
+                    value={sec.structureType || 'roof'}
+                    onChange={(val) => updateSection(sec.id, { structureType: val })}
+                    className="w-full"
+                    options={[
+                      { label: '🏠 Standard Roof', value: 'roof' },
+                      { label: '🚗 Carport Canopy', value: 'carport' },
+                      { label: '🚲 Bike Shelter', value: 'bike_shelter' },
+                    ]}
+                  />
                 </div>
 
                 <div className="space-y-1">
