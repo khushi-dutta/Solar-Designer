@@ -567,6 +567,7 @@ export default function LandingPage() {
                 />
               ))}
             </div>
+          </div>
         </div>
 
         {/* Mobile/Tablet Fallback List: Displays as static beautiful cards when sticky viewport is hidden */}
