@@ -13,7 +13,7 @@
 // =============================================================================
 
 import type { BOMItem } from '../store/types';
-import { MODULE_DATABASE, INVERTER_DATABASE, matchesProjectType, getEffectiveInverters, getBestInverterForSystem } from '../store/designStore';
+import { MODULE_DATABASE, INVERTER_DATABASE, getEffectiveInverters, getBestInverterForSystem } from '../store/designStore';
 import { calculateStringWireLength3D } from './WireRoutingEngine';
 import { generateStructure, resolveMountingConfig, generateBOM } from './MountingStructureEngine';
 import { generateSLDConfiguration } from '../../../utils/sld-calculator';

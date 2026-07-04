@@ -169,7 +169,7 @@ export function calculateCylinderShadow(
  */
 export function calculatePolygonShadow(
   vertices: number[],
-  height: number,
+  _height: number,
   shadowVector: ShadowVector
 ): number[] {
   if (shadowVector.length === 0) return [];

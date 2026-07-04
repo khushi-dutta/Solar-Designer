@@ -422,7 +422,7 @@ export function generateBOM(draft: AssemblyDraft, subArray: DesignSubArray, conf
 
   const isTracker = config.structureType === 'sat_single_axis';
   
-  for (const modules of grouped.values()) {
+  for (const _modules of grouped.values()) {
     // Exact clamp math
     midClamps += 2 * (subArray.tableCols - 1) * subArray.tableRows;
     endClamps += 4 * subArray.tableRows;
@@ -664,7 +664,7 @@ function buildTables(input: StructureGenerationInput, moduleW: number, moduleH: 
   });
 }
 
-function addRailPair(members: StructuralMember[], table: ReturnType<typeof buildTables>[number], ctx: ReturnType<typeof makeContext>, a: number, b: number, material = ctx.config.material) {
+function addRailPair(members: StructuralMember[], table: ReturnType<typeof buildTables>[number], ctx: ReturnType<typeof makeContext>, a: number, b: number, _material = ctx.config.material) {
   for (const t of [a, b]) {
     const z = -table.height / 2 + table.height * t;
     members.push(member(

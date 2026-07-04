@@ -1,8 +1,8 @@
 import { useRef, useMemo, useEffect, useState, Suspense } from 'react';
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { OrbitControls, Html, PerspectiveCamera, Environment, ContactShadows, Sky } from '@react-three/drei';
+import { Canvas, useFrame } from '@react-three/fiber';
+import { OrbitControls, Html, PerspectiveCamera, Environment, Sky } from '@react-three/drei';
 import * as THREE from 'three';
-import { Button, Slider, Typography, Tag, Select, Tooltip, Space, Modal, InputNumber, Select as AntSelect } from 'antd';
+import { Button, Slider, Typography, Space, Modal, InputNumber, Select as AntSelect } from 'antd';
 import { DesktopOutlined, CompressOutlined, EyeOutlined, EyeInvisibleOutlined, AppstoreOutlined, CompassOutlined, CaretDownOutlined } from '@ant-design/icons';
 import type { RoofSection } from './RoofMapper';
 import type { PanelLayoutResult, PanelPosition } from './PanelLayoutEngine';
@@ -48,10 +48,6 @@ function RoofMesh({ section, globalCenter }: { section: RoofSection; globalCente
 
   const roofGeo = useMemo(() => {
     return new THREE.ExtrudeGeometry(shape, { depth: 0.1, bevelEnabled: false });
-  }, [shape]);
-
-  const parapetGeo = useMemo(() => {
-    return new THREE.ExtrudeGeometry(shape, { depth: 0.3, bevelEnabled: false });
   }, [shape]);
 
   // Compute tilt geometry. We rotate the roof plane to simulate tilt.
@@ -411,7 +407,6 @@ export default function Solar3DViewer({
     return { lat, lng };
   }, [roofSections]);
 
-  const sunPos = useMemo(() => calculateSunPosition(activeDate, hour), [activeDate, hour]);
   const cameraPos: [number, number, number] = viewMode === 'top' ? [0, 40, 0.1] : [15, 25, 30];
 
   const setDatePreset = (preset: 'today' | 'winter' | 'summer') => {
@@ -422,9 +417,6 @@ export default function Solar3DViewer({
   };
 
   const systemKw = (panelLayout.count * panelWidthM * panelHeightM * 200) / 1000;
-  const avgShading = panelLayout.panels.length > 0
-    ? Math.round(panelLayout.panels.reduce((s, p) => s + (p.shadingPercent || 0), 0) / panelLayout.panels.length)
-    : 0;
 
   return (
     <div className="relative w-full rounded-2xl overflow-hidden shadow-2xl border border-transparent" style={{ height: '700px' }}>

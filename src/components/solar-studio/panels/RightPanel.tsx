@@ -15,7 +15,6 @@ import type {
   FoundationType,
   MountingConfig,
   MountingStructureType,
-  StructuralMaterial,
   TreeModelType,
   Point2D,
 } from '../store/types';
@@ -25,10 +24,9 @@ import { runPlacement, autoRowSpacingPx } from '../engine/PlacementEngine';
 import { aggregateSystemYield, energyOptionsToYield } from '../engine/SystemYield';
 import { calculateWireSize } from '../engine/WireSizeCalc';
 import { calculateStringWireLength3D } from '../engine/WireRoutingEngine';
-import { generateStructure, resolveMountingConfig, generateBOM } from '../engine/MountingStructureEngine';
+import { generateStructure, resolveMountingConfig } from '../engine/MountingStructureEngine';
 import { DEFAULT_COMPONENT_CONFIG, C_CHANNEL_PRESETS, HAT_CHANNEL_PRESETS, SHS_PRESETS, CHS_PRESETS, L_ANGLE_PRESETS } from '../engine/StandardPresets';
 import { generateUnifiedProjectBOM } from '../engine/UnifiedBOMEngine';
-import type { ProfileConfig, ConfigSource, StructuralProfileType } from '../store/types';
 
 import SunPathPanel from './SunPathPanel';
 import EnergyCalculationPanel from './EnergyCalculationPanel';
@@ -1401,7 +1399,6 @@ const MOUNTING_TYPES: { value: MountingStructureType; icon: string; label: strin
 ];
 
 const FOUNDATION_TYPES: FoundationType[] = ['rcc_footing', 'pile', 'screw_pile', 'ballast', 'rock_anchor', 'l_foot', 'roof_hook'];
-const MATERIAL_TYPES: StructuralMaterial[] = ['steel_galv', 'aluminum', 'stainless', 'concrete'];
 
 function groupBOM(bom: BOMItem[]): Record<string, BOMItem[]> {
   return bom.reduce<Record<string, BOMItem[]>>((groups, item) => {

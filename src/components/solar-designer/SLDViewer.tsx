@@ -2,10 +2,10 @@
  * SLD Viewer Modal - Display and export Single Line Diagram
  */
 
-import React, { useRef } from 'react';
+import React from 'react';
 import { Modal, Button, Tabs, Table, Space, message, Descriptions } from 'antd';
 import { DownloadOutlined, FileTextOutlined, PrinterOutlined, ZoomInOutlined, ZoomOutOutlined } from '@ant-design/icons';
-import { SLDConfiguration } from '../../utils/sld-calculator';
+import type { SLDConfiguration } from '../../utils/sld-calculator';
 import SLDDiagram from './SLDDiagram';
 
 interface SLDViewerProps {
@@ -21,7 +21,6 @@ export const SLDViewer: React.FC<SLDViewerProps> = ({
   config,
   projectName = 'Solar Project'
 }) => {
-  const svgRef = useRef<SVGSVGElement>(null);
   const [zoom, setZoom] = React.useState(100);
 
   const handleDownloadSVG = () => {

@@ -3,10 +3,10 @@
 // =============================================================================
 
 import { useEffect, useRef, useState, useMemo, useCallback } from 'react';
-import { Stage, Layer, Line, Circle, Rect, Text, Group, Arrow, Image as KonvaImage, Ellipse } from 'react-konva';
+import { Stage, Layer, Line, Circle, Rect, Text, Group, Image as KonvaImage, Ellipse } from 'react-konva';
 import { useDesignStore, MODULE_DATABASE, INVERTER_DATABASE, matchesProjectType } from '../store/designStore';
-import type { Point2D, DesignRoof, DesignObstruction, DesignSubArray, ToolType } from '../store/types';
-import { uid, distance, isNearPoint, polygonArea, insetPolygon, getMercatorMetersPerPixel, pointInPolygon } from '../utils/geometry';
+import type { Point2D, DesignRoof, DesignObstruction, ToolType } from '../store/types';
+import { uid, distance, isNearPoint, insetPolygon, getMercatorMetersPerPixel, pointInPolygon } from '../utils/geometry';
 
 function snapToNearestWall(point: {x: number, y: number}, store: any) {
   const pxPerMeter = store.pxPerMeter;
@@ -95,7 +95,6 @@ function snapToNearestWall(point: {x: number, y: number}, store: any) {
 }
 import { solarAccessColor } from '../engine/SolarAccessEngine';
 import { monthlyPoaIrradiation } from '../engine/EnergyYield';
-import { runPlacement, autoRowSpacingPx } from '../engine/PlacementEngine';
 import {
   calculateShadowVector,
   calculateCylinderShadow,
@@ -431,7 +430,7 @@ export default function DesignCanvas() {
 
   const [lassoEnd, setLassoEnd] = useState<Point2D | null>(null);
 
-  const handleMouseMove = useCallback((e: Konva.KonvaEventObject<MouseEvent>) => {
+  const handleMouseMove = useCallback((_e: Konva.KonvaEventObject<MouseEvent>) => {
     const stage = stageRef.current;
     if (!stage) return;
     const pos = stage.getPointerPosition();
@@ -611,7 +610,7 @@ export default function DesignCanvas() {
     store.selectObjects([obs.id], 'obstruction');
   };
 
-  const handleObstructionClick = (tool: ToolType, point: Point2D, e: any) => {
+  const handleObstructionClick = (tool: ToolType, point: Point2D, _e: any) => {
     let roofId = '';
     for (let i = store.roofs.length - 1; i >= 0; i--) {
       if (pointInPolygon(point, store.roofs[i].vertices)) {

@@ -1,5 +1,5 @@
 import React from 'react';
-import { SLDConfiguration } from '../../utils/sld-calculator';
+import type { SLDConfiguration } from '../../utils/sld-calculator';
 
 interface SLDDiagramProps {
   config: SLDConfiguration;
@@ -7,9 +7,8 @@ interface SLDDiagramProps {
   projectName?: string;
 }
 
-export const SLDDiagram: React.FC<SLDDiagramProps> = ({ 
-  config, 
-  showTitle = true,
+export const SLDDiagram: React.FC<SLDDiagramProps> = ({
+  config,
   projectName = "ROOFTOP SOLAR POWER PLANT"
 }) => {
   const { stringConfig, inverter, panel } = config;

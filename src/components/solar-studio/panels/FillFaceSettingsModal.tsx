@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { X, Info } from 'lucide-react';
 import { useDesignStore, MODULE_DATABASE, matchesProjectType } from '../store/designStore';
-import type { DesignRoof, ModuleSpec } from '../store/types';
+import type { DesignRoof } from '../store/types';
 import ModuleSelectorModal from './ModuleSelectorModal';
 
 interface FillFaceSettingsModalProps {

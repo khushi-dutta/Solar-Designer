@@ -11,8 +11,8 @@ import {
   calculateDCCables,
   calculateACCables,
   calculateProtectionDevices,
-  PanelSpecs,
-  InverterSpecs
+  type PanelSpecs,
+  type InverterSpecs
 } from './sld-calculator';
 
 // ============================================================================

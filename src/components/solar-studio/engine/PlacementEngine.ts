@@ -3,7 +3,7 @@
 // =============================================================================
 
 import type { Point2D, DesignModule, Orientation } from '../store/types';
-import { uid, pointInPolygon, rectFullyInPolygon, rectOverlapsPolygon, bufferPolygon, rotatePoint, boundingBox } from '../utils/geometry';
+import { uid, rectFullyInPolygon, rectOverlapsPolygon, bufferPolygon, rotatePoint, boundingBox } from '../utils/geometry';
 import { shadowFreeRowSpacing } from '../utils/geometry';
 import RBush from 'rbush';
 
@@ -34,7 +34,6 @@ export function runPlacement(input: PlacementInput): PlacementResult {
   const {
     roofPolygon,
     obstructions,
-    tiltDeg,
     azimuthDeg,
     obstructionBufferPx,
   } = input;

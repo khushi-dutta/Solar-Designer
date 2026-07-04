@@ -320,10 +320,6 @@ export default function WireSizeCalculatorModal({ isOpen, onClose }: WireSizeCal
   const leftColStyle: React.CSSProperties = isMobile
     ? { ...st.leftCol, width: '100%', minWidth: 0, borderRight: 'none', borderBottom: '1px solid #27272a' }
     : st.leftCol;
-  const rightColStyle: React.CSSProperties = isMobile
-    ? { ...st.rightCol, width: '100%', overflowX: 'auto' }
-    : st.rightCol;
-
   return createPortal(
     <div style={st.overlay} onClick={onClose}>
       <div style={containerStyle} onClick={e => e.stopPropagation()}>

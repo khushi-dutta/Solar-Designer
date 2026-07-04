@@ -382,7 +382,7 @@ export function generatePanelLayout(input: LayoutInput): PanelLayoutResult {
 export function computeShadingAnalysis(
   panels: PanelPosition[],
   obstructions: Point[][],
-  tiltDeg: number,
+  _tiltDeg: number,
   date: Date = new Date(),
   latDeg: number = DELHI_LAT,
   lngDeg?: number,

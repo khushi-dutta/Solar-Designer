@@ -1,4 +1,4 @@
-import { DesignInverter, DesignString, DesignSubArray, DesignRoof } from '../store/types';
+import type { DesignInverter, DesignString, DesignRoof } from '../store/types';
 
 interface Point3D {
   x: number;

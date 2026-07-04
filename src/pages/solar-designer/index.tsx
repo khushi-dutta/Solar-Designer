@@ -3,14 +3,14 @@ import { Card, Button, Select, Steps, Typography, Divider, Switch, Row, Col, Tag
 import { ArrowRightOutlined, ArrowLeftOutlined, BulbOutlined, ThunderboltOutlined, SearchOutlined, AimOutlined } from '@ant-design/icons';
 import { MapContainer, TileLayer, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
-import RoofMapper, { RoofSection } from '../../components/solar-designer/RoofMapper';
+import RoofMapper, { type RoofSection } from '../../components/solar-designer/RoofMapper';
 import Solar3DViewer from '../../components/solar-designer/Solar3DViewer';
 import {
   generatePanelLayout,
   computeShadingAnalysis,
   latlngToMeters,
-  PanelLayoutResult,
-  PanelPosition,
+  type PanelLayoutResult,
+  type PanelPosition,
 } from '../../components/solar-designer/PanelLayoutEngine';
 
 const { Title, Text } = Typography;

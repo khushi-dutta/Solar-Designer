@@ -4,7 +4,7 @@ import 'leaflet/dist/leaflet.css';
 import 'leaflet-draw/dist/leaflet.draw.css';
 import L from 'leaflet';
 import 'leaflet-draw';
-import { Button, Input, InputNumber, Select, Slider, Typography, Card, Divider, Tag, Tooltip } from 'antd';
+import { Button, Input, Slider, Typography, Card, Tag, Tooltip } from 'antd';
 import { DeleteOutlined, PlusOutlined, ExclamationCircleOutlined, AimOutlined } from '@ant-design/icons';
 import { latlngToMeters, shoelaceAreaM2 } from './PanelLayoutEngine';
 
@@ -63,7 +63,6 @@ function DrawControls({ sections, setSections, drawMode, setDrawMode }: {
     if (!drawMode) return;
 
     const isObstruction = drawMode === 'obstruction';
-    const activeSectionIdx = sections.length > 0 ? sections.length - 1 : 0;
     const color = isObstruction ? '#ef4444' : SECTION_COLORS[sections.filter(s => s.obstructions.length === 0 || isObstruction).length % SECTION_COLORS.length];
 
     const handler = new (L as any).Draw.Polygon(map, {
@@ -133,7 +132,7 @@ export default function RoofMapper({ address, lat = 28.6139, lng = 77.209, onCha
   const [sections, setSections] = useState<RoofSection[]>([]);
   const [drawMode, setDrawMode] = useState<'roof' | 'obstruction' | null>(null);
   const [searchAddress, setSearchAddress] = useState(address || '');
-  const [mapCenter, setMapCenter] = useState<[number, number]>([lat, lng]);
+  const [mapCenter] = useState<[number, number]>([lat, lng]);
   const [flyTarget, setFlyTarget] = useState<[number, number] | null>(null);
 
   // Propagate changes up
@@ -210,7 +209,7 @@ export default function RoofMapper({ address, lat = 28.6139, lng = 77.209, onCha
         {sections.length > 0 && (
           <div className="space-y-2">
             <Title level={5} className="!mb-2">Roof Sections</Title>
-            {sections.map((sec, idx) => (
+            {sections.map((sec) => (
               <Card key={sec.id} size="small" className="shadow-sm border-l-4" style={{ borderLeftColor: sec.color }}>
                 <div className="flex justify-between items-center mb-2">
                   <Input

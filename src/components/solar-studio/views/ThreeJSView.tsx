@@ -4,7 +4,7 @@
 
 import { useMemo, useState, Suspense, useRef, useEffect } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { OrbitControls, PerspectiveCamera, Sky, Stars, Text as DreiText, Line as DreiLine, TransformControls } from '@react-three/drei';
+import { OrbitControls, PerspectiveCamera, Sky, Stars, Text as DreiText, Line as DreiLine } from '@react-three/drei';
 import * as THREE from 'three';
 import earcut from 'earcut';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
@@ -18,7 +18,7 @@ import { solarAccessColor } from '../engine/SolarAccessEngine';
 import { generateMonthlySunPaths } from '../engine/SunPathEngine';
 import { monthlyPoaIrradiation } from '../engine/EnergyYield';
 import { generateStructure, resolveMountingConfig } from '../engine/MountingStructureEngine';
-import type { StructuralMember, StructuralMaterial, StructuralAssembly, DesignSubArray, DesignRoof, DesignObstruction, DesignInverter } from '../store/types';
+import type { StructuralMember, StructuralMaterial, StructuralAssembly, DesignSubArray } from '../store/types';
 import { pointInPolygon, getMercatorMetersPerPixel, insetPolygon } from '../utils/geometry';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
@@ -709,7 +709,7 @@ function DynamicLighting({ store }: { store: any }) {
   );
 }
 
-function SunPaths3D({ store }: { store: any }) {
+export function SunPaths3D({ store }: { store: any }) {
   const paths = useMemo(() => {
     const lat = store.locationData?.lat || 28.6;
     const lng = store.locationData?.lng || 77.2;
@@ -1731,7 +1731,7 @@ function CherryPetals({ cR, cH, tH }: { cR: number, cH: number, tH: number }) {
   const q = useMemo(() => new THREE.Quaternion(), []);
   const s = useMemo(() => new THREE.Vector3(0.08, 0.08, 0.08), []);
 
-  useFrame((state, delta) => {
+  useFrame((_state, delta) => {
     if (!meshRef.current) return;
     particles.forEach((p, i) => {
       if (p.state === 'falling') {
