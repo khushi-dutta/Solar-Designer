@@ -179,10 +179,7 @@ export default function LandingPage() {
         {/* Hero Typography */}
         <div className={`lp-hero-text-wrap ${heroReady ? 'lp-hero-text-wrap--visible' : ''}`}>
           <p className="lp-eyebrow">THE NEXT-GEN SOLAR ENGINEERING PLATFORM</p>
-          <h1 className="lp-hero-h1">3D Solar Design</h1>
-          <div className="lp-hero-pocket-mask">
-            <h1 className="lp-hero-pocket">Reimagined.</h1>
-          </div>
+          <h1 className="lp-hero-h1">The Future of Solar Engineering.</h1>
         </div>
 
         {/* Ambient Top Glow */}
@@ -236,14 +233,6 @@ export default function LandingPage() {
               {/* iPad Home Indicator Bar */}
               <div className="lp-tablet-homebar" />
             </div>
-          </div>
-        </div>
-
-        {/* Bottom Scroll Indicator */}
-        <div className="lp-scroll-indicator">
-          <span>SCROLL TO EXPLORE WORKFLOW</span>
-          <div className="lp-scroll-mouse">
-            <div className="lp-scroll-wheel" />
           </div>
         </div>
       </section>
