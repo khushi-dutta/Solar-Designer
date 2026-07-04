@@ -201,12 +201,40 @@ export interface SunPosition {
   azimuthDeg: number;
 }
 
-export function calculateSunPosition(date: Date, hourDecimal: number, latDeg: number = DELHI_LAT): SunPosition {
+export function calculateSunPosition(
+  date: Date,
+  hourDecimal: number,
+  latDeg: number = DELHI_LAT,
+  lngDeg?: number,
+  utcOffsetHours: number = 5.5,
+): SunPosition {
   const startOfYear = new Date(date.getFullYear(), 0, 0);
   const dayOfYear = Math.floor((date.getTime() - startOfYear.getTime()) / 86400000);
 
   const declination = 23.45 * Math.sin(((360 / 365) * (dayOfYear - 81)) * DEG);
-  const hourAngle = 15 * (hourDecimal - 12);
+
+  // Convert clock-hour input to solar (apparent) time. Without this, the sun's
+  // computed position at "8 AM" is anchored to the timezone's standard meridian
+  // regardless of the actual site longitude, causing systematic azimuth /
+  // elevation errors (~21 min for Delhi on IST).
+  //
+  // The standard meridian comes from the timezone's UTC offset (LSTM =
+  // 15° × offset), NOT from rounding the longitude — half-hour zones like IST
+  // (UTC+5:30 → 82.5°E) would otherwise get the wrong meridian and even the
+  // wrong correction sign. Default offset is IST; pass the site's own offset
+  // for non-Indian projects.
+  // Equation of time (minutes): 9.87·sin(2B) − 7.53·cos(B) − 1.5·sin(B),
+  // B = 360/365·(dayOfYear − 81)°. Then:
+  //   solarHour = clockHour + (lng − stdMeridian)/15 + EoT/60
+  let solarHour = hourDecimal;
+  if (lngDeg !== undefined) {
+    const stdMeridian = utcOffsetHours * 15;
+    const B = (360 / 365) * (dayOfYear - 81) * DEG;
+    const eotMin = 9.87 * Math.sin(2 * B) - 7.53 * Math.cos(B) - 1.5 * Math.sin(B);
+    solarHour = hourDecimal + (lngDeg - stdMeridian) / 15 + eotMin / 60;
+  }
+
+  const hourAngle = 15 * (solarHour - 12);
 
   const lat = latDeg * DEG;
   const dec = declination * DEG;
@@ -350,12 +378,15 @@ export function generatePanelLayout(input: LayoutInput): PanelLayoutResult {
   };
 }
 
-/** Compute per-panel hourly shading percentage for Delhi, given date */
+/** Compute per-panel hourly shading percentage for a given site and date */
 export function computeShadingAnalysis(
   panels: PanelPosition[],
   obstructions: Point[][],
   tiltDeg: number,
-  date: Date = new Date()
+  date: Date = new Date(),
+  latDeg: number = DELHI_LAT,
+  lngDeg?: number,
+  utcOffsetHours: number = 5.5,
 ): PanelPosition[] {
   const hours = [8, 9, 10, 11, 12, 13, 14, 15, 16]; // 8am–4pm
   const result = panels.map(p => ({ ...p }));
@@ -364,7 +395,7 @@ export function computeShadingAnalysis(
     let shadedCount = 0;
 
     for (const hour of hours) {
-      const sun = calculateSunPosition(date, hour);
+      const sun = calculateSunPosition(date, hour, latDeg, lngDeg, utcOffsetHours);
       if (sun.elevationDeg <= 0) continue;
 
       // Project shadow from each obstruction

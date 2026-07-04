@@ -3,7 +3,7 @@
 // =============================================================================
 
 import { useState, useMemo, useEffect } from 'react';
-import { useDesignStore, MODULE_DATABASE, INVERTER_DATABASE, matchesProjectType } from '../store/designStore';
+import { useDesignStore, MODULE_DATABASE, INVERTER_DATABASE, matchesProjectType, getEffectiveInverters } from '../store/designStore';
 import { useIsMobile } from '../hooks/useIsMobile';
 import type {
   BOMItem,
@@ -165,6 +165,8 @@ function DesignSummary() {
     return kw;
   }, [store.subArrays]);
 
+  const effectiveInverters = useMemo(() => getEffectiveInverters(store.inverters, store.subArrays, store.projectConfig), [store.inverters, store.subArrays, store.projectConfig]);
+
   const yield_ = useMemo(() => {
     if (totalModules === 0) return null;
 
@@ -179,7 +181,7 @@ function DesignSummary() {
       albedo: store.weatherData.albedo,
       solarAccess: store.solarAccess,
       solarAccessRun: store.solarAccessRun,
-      totalInverterAcKw: store.inverters.reduce((sum, inv) => {
+      totalInverterAcKw: effectiveInverters.reduce((sum, inv) => {
         const spec = INVERTER_DATABASE.find(s => s.id === inv.inverterSpecId);
         return spec ? sum + spec.capacityKw * (inv.quantity || 1) : sum;
       }, 0) || null,
@@ -195,7 +197,7 @@ function DesignSummary() {
       lifetimeGeneration: y.lifetimeGeneration,
       specificYield: y.specificYield,
     };
-  }, [totalModules, store.subArrays, store.inverters, store.latitude, store.solarAccess, store.solarAccessRun, store.weatherData.monthlyClearness, store.weatherData.monthlyTempC, store.weatherData.albedo, store.energyOptions]);
+  }, [totalModules, store.subArrays, effectiveInverters, store.latitude, store.solarAccess, store.solarAccessRun, store.weatherData.monthlyClearness, store.weatherData.monthlyTempC, store.weatherData.albedo, store.energyOptions]);
 
   return (
     <div className="studio-right-panel">
@@ -219,7 +221,7 @@ function DesignSummary() {
             <div className="stat-label">Roofs</div>
           </div>
           <div className="stat-card">
-            <div className="stat-value" style={{ color: '#8b5cf6' }}>{store.inverters.length}</div>
+            <div className="stat-value" style={{ color: '#8b5cf6' }}>{effectiveInverters.length}</div>
             <div className="stat-label">Inverters</div>
           </div>
         </div>
@@ -1604,6 +1606,8 @@ function InverterPanel({ inverter }: { inverter: DesignInverter }) {
               const result = calculateWireSize({
                 stringVoltageVoc: spec0.voc * modCount,
                 stringCurrentIsc: spec0.isc,
+                // Use actual module Impp for voltage-drop calculation (IEC 60364-7-712).
+                stringCurrentImpp: spec0.impp,
                 wireLengthM: wireLen,
                 cableType,
               });

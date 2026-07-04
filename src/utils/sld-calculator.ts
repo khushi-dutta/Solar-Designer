@@ -135,7 +135,7 @@ export interface CableSpecification {
 }
 
 export interface ProtectionDevice {
-  type: 'MCB' | 'MCCB' | 'Fuse' | 'SPD' | 'Isolator';
+  type: 'MCB' | 'MCCB' | 'Fuse' | 'SPD' | 'Isolator' | 'RCCB';
   location: string;
   rating: string;
   standard: string;
@@ -303,7 +303,10 @@ export function calculateStringConfiguration(
     stringIsc: Math.round(stringIsc * 100) / 100,
     stringImpp: Math.round(stringImpp * 100) / 100,
     mpptAssignments,
-    dcCombinerRequired: stringsInParallel > 1,
+    // A DC combiner (physical paralleling outside the inverter) is only needed
+    // when more strings exist than the inverter has MPPT inputs. With dedicated
+    // MPPT inputs the strings connect directly — no combiner required.
+    dcCombinerRequired: stringsInParallel > inverter.mpptCount,
     valid: warnings.length === 0,
     warnings,
   };
@@ -499,7 +502,7 @@ export function calculateProtectionDevices(
 
   // RCCB (Residual Current Circuit Breaker) for safety
   devices.push({
-    type: 'MCB',
+    type: 'RCCB',
     location: 'RCCB (Earth Leakage Protection)',
     rating: `${acMcbRating}A, 300mA, ${inverter.phase === 'Three' ? '4-pole' : '2-pole'}`,
     standard: 'IEC 61008',

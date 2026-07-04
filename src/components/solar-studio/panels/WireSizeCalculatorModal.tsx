@@ -18,7 +18,7 @@ import {
   type PhaseType,
   type SegmentResult,
 } from '../engine/WireSizeCalc';
-import { useDesignStore, MODULE_DATABASE, INVERTER_DATABASE } from '../store/designStore';
+import { useDesignStore, MODULE_DATABASE, INVERTER_DATABASE, getEffectiveInverters } from '../store/designStore';
 import { calculateStringWireLength3D } from '../engine/WireRoutingEngine';
 import { useIsMobile } from '../hooks/useIsMobile';
 
@@ -117,8 +117,9 @@ export default function WireSizeCalculatorModal({ isOpen, onClose }: WireSizeCal
       autoWireLengthM: number;
     }[] = [];
 
+    const effectiveInverters = getEffectiveInverters(store.inverters, store.subArrays, store.projectConfig);
     let stringIdx = 0;
-    for (const inv of store.inverters) {
+    for (const inv of effectiveInverters) {
       for (const str of inv.strings) {
         stringIdx++;
         // Resolve module spec from the sub-array owning this string's modules
@@ -160,9 +161,10 @@ export default function WireSizeCalculatorModal({ isOpen, onClose }: WireSizeCal
 
   // ─── Derive AC operating current & line voltage from inverters ─────────────
   const acElectrical = useMemo(() => {
+    const effectiveInverters = getEffectiveInverters(store.inverters, store.subArrays, store.projectConfig);
     let acKw = 0;
     let anyThreePhase = false;
-    for (const inv of store.inverters) {
+    for (const inv of effectiveInverters) {
       const spec = INVERTER_DATABASE.find(s => s.id === inv.inverterSpecId);
       if (spec) {
         acKw += spec.capacityKw * (inv.quantity || 1);

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import StudioPage from './pages/solar-designer/StudioPage';
+import LandingPage from './pages/LandingPage';
 
 function App() {
   const [butterfly, setButterfly] = useState(false);
@@ -27,7 +28,7 @@ function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<Navigate to="/studio" replace />} />
+        <Route path="/" element={<LandingPage />} />
         <Route path="/studio" element={<StudioPage />} />
         <Route path="/studio/:projectId" element={<StudioPage />} />
       </Routes>

@@ -206,6 +206,12 @@ function round(v: number, dp: number): number {
 export interface WireSizeInput {
   stringVoltageVoc: number;
   stringCurrentIsc: number;
+  /**
+   * Operating current (Impp) used for voltage-drop calculation. Per IEC 60364-7-712,
+   * voltage drop must be evaluated at operating current, not Isc. When omitted,
+   * falls back to Isc for backward-compatibility (conservative/over-sizing).
+   */
+  stringCurrentImpp?: number;
   wireLengthM: number;
   cableType: 'copper' | 'aluminium';
   allowableDropPercent?: number;
@@ -241,6 +247,7 @@ export function calculateWireSize(input: WireSizeInput): WireSizeResult {
   const {
     stringVoltageVoc,
     stringCurrentIsc,
+    stringCurrentImpp,
     wireLengthM,
     cableType,
     allowableDropPercent = 1,
@@ -253,8 +260,11 @@ export function calculateWireSize(input: WireSizeInput): WireSizeResult {
   const totalDerating = tempDerating(ambientTempC) * groupingDerating(cablesInConduit);
   const requiredAmpacity = designCurrent / totalDerating;
 
+  // IEC 60364-7-712: voltage drop is evaluated at operating current (Impp),
+  // not the fault current (Isc). Fall back to Isc when Impp is not supplied.
+  const vdCurrent = stringCurrentImpp ?? stringCurrentIsc;
   const deltaV = (allowableDropPercent / 100) * stringVoltageVoc;
-  const minAreaForVD = deltaV > 0 ? (rho * 2 * wireLengthM * stringCurrentIsc) / deltaV : 0;
+  const minAreaForVD = deltaV > 0 ? (rho * 2 * wireLengthM * vdCurrent) / deltaV : 0;
 
   let recommended = STANDARD_WIRE_SIZES[STANDARD_WIRE_SIZES.length - 1];
   for (const size of STANDARD_WIRE_SIZES) {
@@ -265,7 +275,8 @@ export function calculateWireSize(input: WireSizeInput): WireSizeResult {
     }
   }
 
-  const actualDrop = (rho * 2 * wireLengthM * stringCurrentIsc) / recommended;
+  // Report actual voltage drop at the operating current (Impp / vdCurrent).
+  const actualDrop = (rho * 2 * wireLengthM * vdCurrent) / recommended;
   const actualDropPercent = (actualDrop / stringVoltageVoc) * 100;
 
   return {

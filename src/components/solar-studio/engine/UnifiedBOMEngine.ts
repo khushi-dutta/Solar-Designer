@@ -13,7 +13,7 @@
 // =============================================================================
 
 import type { BOMItem } from '../store/types';
-import { MODULE_DATABASE, INVERTER_DATABASE, matchesProjectType } from '../store/designStore';
+import { MODULE_DATABASE, INVERTER_DATABASE, matchesProjectType, getEffectiveInverters, getBestInverterForSystem } from '../store/designStore';
 import { calculateStringWireLength3D } from './WireRoutingEngine';
 import { generateStructure, resolveMountingConfig, generateBOM } from './MountingStructureEngine';
 import { generateSLDConfiguration } from '../../../utils/sld-calculator';
@@ -57,10 +57,12 @@ export function generateUnifiedProjectBOM(store: any): BOMItem[] {
   let primaryInverterSpec: any = null;
   const inverterCountsBySpec = new Map<string, { spec: any; count: number; inverters: any[] }>();
 
-  if (store.inverters && store.inverters.length > 0) {
-    for (const inv of store.inverters) {
+  const effectiveInverters = getEffectiveInverters(store.inverters || [], store.subArrays || [], store.projectConfig);
+  if (effectiveInverters && effectiveInverters.length > 0) {
+    for (const inv of effectiveInverters) {
       const spec = INVERTER_DATABASE.find((s: any) => s.id === inv.inverterSpecId) ||
                    INVERTER_DATABASE.find((i: any) => i.id === store.projectConfig?.defaultInverterId) ||
+                   getBestInverterForSystem(systemKw, projType) ||
                    INVERTER_DATABASE[0];
       if (!primaryInverterSpec) primaryInverterSpec = spec;
       const qty = inv.quantity || 1;
@@ -72,7 +74,7 @@ export function generateUnifiedProjectBOM(store: any): BOMItem[] {
   } else if (systemKw > 0) {
     primaryInverterSpec =
       INVERTER_DATABASE.find((i: any) => i.id === store.projectConfig?.defaultInverterId) ||
-      INVERTER_DATABASE.find((i: any) => matchesProjectType(i, projType)) ||
+      getBestInverterForSystem(systemKw, projType) ||
       INVERTER_DATABASE[0];
     const estCount = Math.max(1, Math.ceil(systemKw / (primaryInverterSpec?.capacityKw || 10)));
     inverterCountsBySpec.set(primaryInverterSpec.id, { spec: primaryInverterSpec, count: estCount, inverters: [] });
@@ -118,8 +120,8 @@ export function generateUnifiedProjectBOM(store: any): BOMItem[] {
   let totalDcWireMeters = 0;
   let totalStrings = 0;
 
-  if (store.inverters && store.inverters.length > 0) {
-    for (const inv of store.inverters) {
+  if (effectiveInverters && effectiveInverters.length > 0) {
+    for (const inv of effectiveInverters) {
       if (inv.strings && inv.strings.length > 0) {
         for (const str of inv.strings) {
           totalStrings++;
@@ -139,17 +141,37 @@ export function generateUnifiedProjectBOM(store: any): BOMItem[] {
 
   if (totalDcWireMeters > 0) {
     const dcCableQty = round(totalDcWireMeters * 1.1); // 10% installation contingency
-    const wireSize = (primaryModuleSpec?.impp > 15 || dcCableQty > 300) ? '6 mm²' : '4 mm²';
-    const unitWt = wireSize.includes('6') ? 0.075 : 0.055;
+
+    // Size the DC string cable properly: 1.5% voltage-drop limit at Impp over
+    // a 30m typical string run, ampacity check at 1.25×Isc. This replaces the
+    // previous binary 4/6 mm² heuristic that never actually verified the drop.
+    const impp  = primaryModuleSpec?.impp  || 13;
+    const isc   = primaryModuleSpec?.isc   || 13.85;
+    const vmpp  = (primaryModuleSpec?.vmpp || 41.5) * 14; // 14 panels per string est.
+    const rho   = 0.0172;  // Cu resistivity (Ω·mm²/m)
+    const runM  = 30;      // representative single string run length
+    const allowDropV = 0.015 * vmpp;
+    const minAreaForDrop = allowDropV > 0 ? (2 * rho * runM * impp) / allowDropV : 0;
+    const designI = isc * 1.25;
+    // Standard sizes: pick smallest that satisfies both V-drop and ampacity
+    // (ampacity table: 4mm²→31A, 6mm²→40A, 10mm²→54A for copper)
+    const AMPACITY: Record<number, number> = { 4: 31, 6: 40, 10: 54, 16: 73, 25: 89 };
+    let wireSize = 25;
+    for (const s of [4, 6, 10, 16, 25]) {
+      if (s >= minAreaForDrop && (AMPACITY[s] ?? 0) >= designI) { wireSize = s; break; }
+    }
+    const actualDropV = (2 * rho * runM * impp) / wireSize;
+    const actualDropPct = vmpp > 0 ? round((actualDropV / vmpp) * 100, 2) : 0;
+    const unitWt = wireSize >= 10 ? 0.10 : wireSize >= 6 ? 0.075 : 0.055;
     items.push({
       category: 'BOS - DC Wiring & Connectors',
-      description: `DC Solar Cable ${wireSize} Cu/XLPE (UV Resistant, Dual Insulated, Red & Black, TUV/EN 50618)`,
+      description: `DC Solar Cable ${wireSize} mm² Cu/XLPE (UV Resistant, Dual Insulated, Red & Black, TUV/EN 50618)`,
       make: 'Polycab / Siechem / Apar / KEI',
       unit: 'mtr',
       quantity: dcCableQty,
       unitWeightKg: unitWt,
       totalWeightKg: round(dcCableQty * unitWt),
-      notes: `Sized for Impp=${primaryModuleSpec?.impp || 13}A with <1.5% voltage drop. Includes 3D routing length + 20% bend slack + 10% installation allowance.`
+      notes: `Sized for Impp=${impp}A with ${actualDropPct}% voltage drop (<1.5% target). Includes 3D routing length + 20% bend slack + 10% installation allowance.`
     });
   }
 
@@ -185,7 +207,7 @@ export function generateUnifiedProjectBOM(store: any): BOMItem[] {
     };
     
     const sldConfig = generateSLDConfiguration(systemKw, totalModules, panelSpecs, invSpecs);
-    const invCount = store.inverters?.length || 1;
+    const invCount = effectiveInverters?.length || 1;
 
     // DC Combiner Box
     const dcdbDesc = totalStrings <= 2 ? '2 IN 2 OUT' : totalStrings <= 4 ? '4 IN 4 OUT' : totalStrings <= 6 ? '6 IN 6 OUT' : '8 IN 8 OUT';
@@ -420,7 +442,7 @@ export function generateUnifiedProjectBOM(store: any): BOMItem[] {
       notes: 'Assorted hardware and IP65 weatherproof silicone sealants for roof penetrations and cable saddles.'
     });
 
-    const invCount = store.inverters?.length || 1;
+    const invCount = effectiveInverters?.length || 1;
     items.push({
       category: 'Safety & Consumables',
       description: 'Danger & Warning Signage Boards (230V AC / 415V AC / 1000V DC Solar Array per IS 2551 & CEA rules)',

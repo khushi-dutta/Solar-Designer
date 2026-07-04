@@ -159,6 +159,93 @@ export function matchesProjectType(
   return true;
 }
 
+export function getBestInverterForSystem(systemKw: number, projectType?: string): InverterSpec {
+  if (!INVERTER_DATABASE || INVERTER_DATABASE.length === 0) {
+    return {
+      id: 'default-inv', brand: 'Solar', model: 'Inverter', capacityKw: Math.max(1, Math.round(systemKw)),
+      maxInputVoltage: 1000, minMpptVoltage: 150, maxMpptVoltage: 850, mpptCount: 2, minString: 6, maxString: 20,
+      efficiency: 0.98, phase: systemKw > 10 ? 'Three' : 'Single', category: 'commercial'
+    };
+  }
+  if (systemKw <= 0) {
+    const def = INVERTER_DATABASE.find(i => matchesProjectType(i, projectType as any));
+    return def || INVERTER_DATABASE[0];
+  }
+  let candidates = INVERTER_DATABASE.filter(i => matchesProjectType(i, projectType as any));
+  if (candidates.length === 0) candidates = INVERTER_DATABASE;
+
+  const targetUnitKw = systemKw < 15 ? systemKw : (systemKw < 200 ? Math.min(100, Math.max(20, systemKw / 2)) : Math.min(500, Math.max(100, systemKw / 3)));
+  
+  const sorted = [...candidates].sort((a, b) => Math.abs(a.capacityKw - targetUnitKw) - Math.abs(b.capacityKw - targetUnitKw));
+  return sorted[0] || INVERTER_DATABASE[0];
+}
+
+export function getEffectiveInverters(inverters: DesignInverter[], subArrays: DesignSubArray[], projectConfig?: any): DesignInverter[] {
+  const totalSubArrayModules = (subArrays || []).reduce((s, sa) => s + (sa.modules?.length || 0), 0);
+  if (totalSubArrayModules === 0) return inverters || [];
+
+  const validInverters = (inverters || []).filter(i => i.strings && i.strings.length > 0);
+  const totalStringedModules = validInverters.reduce((sum, inv) => sum + inv.strings.reduce((s, str) => s + (str.moduleIds?.length || 0), 0), 0);
+
+  // If stored stringing matches total modules on canvas, use it!
+  if (validInverters.length > 0 && totalStringedModules === totalSubArrayModules) {
+    return validInverters;
+  }
+
+  // Otherwise, auto-synthesize an optimal inverter and stringing lineup that matches the actual solar plant
+  const allModIds = (subArrays || []).flatMap(sa => (sa.modules || []).map(m => m.id));
+  const sysKw = (subArrays || []).reduce((sum, sa) => {
+    const sp = MODULE_DATABASE.find(m => m.id === sa.moduleSpecId) || MODULE_DATABASE[0];
+    return sum + ((sa.modules?.length || 0) * (sp?.wattage || 400)) / 1000;
+  }, 0);
+
+  const bestSpec = getBestInverterForSystem(sysKw, projectConfig?.type);
+  const invCapacity = bestSpec?.capacityKw || 10;
+  const neededInvCount = Math.max(1, Math.ceil(sysKw / (invCapacity * 1.25)));
+
+  const firstModSpec = MODULE_DATABASE.find(m => m.id === subArrays[0]?.moduleSpecId) || MODULE_DATABASE[0];
+  const targetStrLen = Math.min(bestSpec?.maxString || 24, Math.max(bestSpec?.minString || 8, Math.round(750 / (firstModSpec?.voc || 45))));
+
+  const synthInverters: DesignInverter[] = [];
+  let modIdx = 0;
+  for (let i = 0; i < neededInvCount; i++) {
+    const remainingMods = allModIds.length - modIdx;
+    const remainingInvs = neededInvCount - i;
+    const modsForThisInv = Math.round(remainingMods / remainingInvs);
+    const stringsForThisInv = Math.max(1, Math.ceil(modsForThisInv / targetStrLen));
+    const strLen = Math.max(1, Math.round(modsForThisInv / stringsForThisInv));
+
+    const invStrings: DesignString[] = [];
+    let invModCount = 0;
+    for (let s = 0; s < stringsForThisInv; s++) {
+      const isLastStr = (s === stringsForThisInv - 1);
+      const takeCount = isLastStr ? (modsForThisInv - invModCount) : strLen;
+      const sliceIds = allModIds.slice(modIdx, modIdx + takeCount);
+      if (sliceIds.length > 0) {
+        invStrings.push({
+          id: `synth-str-${i}-${s}`,
+          inverterPlacementId: `synth-inv-${i}`,
+          mpptIndex: s % (bestSpec?.mpptCount || 2),
+          moduleIds: sliceIds,
+        });
+        modIdx += sliceIds.length;
+        invModCount += sliceIds.length;
+      }
+    }
+    if (invStrings.length > 0) {
+      synthInverters.push({
+        id: `synth-inv-${i}`,
+        inverterSpecId: bestSpec?.id || 'resi5',
+        x: subArrays[0]?.modules[0]?.x || 0,
+        y: (subArrays[0]?.modules[0]?.y || 0) + 40,
+        quantity: 1,
+        strings: invStrings,
+      });
+    }
+  }
+  return synthInverters;
+}
+
 export async function fetchSolarDatabases() {
   try {
     const authHeader = { 'Authorization': `Bearer ${localStorage.getItem('token') || ''}` };
@@ -993,6 +1080,29 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
            newInverters.unshift(newInv);
         }
       }
+    } else {
+      const totalSysKw = subArrays.reduce((sum, sa) => {
+        const sp = MODULE_DATABASE.find(m => m.id === sa.moduleSpecId) || MODULE_DATABASE[0];
+        return sum + (sa.modules.length * (sp?.wattage || 400)) / 1000;
+      }, 0);
+      const bestSpec = getBestInverterForSystem(totalSysKw, projectConfig?.type);
+      const currentTotalInvKw = inverters.reduce((sum, inv) => {
+        const sp = INVERTER_DATABASE.find(s => s.id === inv.inverterSpecId);
+        return sum + ((sp?.capacityKw || 0) * (inv.quantity || 1));
+      }, 0);
+      if (inverters.length === 0 || currentTotalInvKw < totalSysKw * 0.5 || inverters.some(i => {
+        const sp = INVERTER_DATABASE.find(s => s.id === i.inverterSpecId);
+        return (sp?.capacityKw || 0) < Math.min(20, totalSysKw / 10);
+      })) {
+        newInverters = [{
+          id: inverters[0]?.id || uid(),
+          inverterSpecId: bestSpec.id,
+          x: subArrays[0]?.modules[0]?.x || 0,
+          y: (subArrays[0]?.modules[0]?.y || 0) + 40,
+          quantity: 1,
+          strings: []
+        }];
+      }
     }
 
     const allModules: {id: string, x: number, y: number, spec: any, orientation: string, tilt: number, azimuth: number}[] = [];
@@ -1141,6 +1251,13 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
          if (options && options.inverterId !== 'auto') {
              const manualSpec = INVERTER_DATABASE.find(s => s.id === options.inverterId);
              if (manualSpec) templateSpecId = manualSpec.id;
+         } else {
+             const totalSysKw = allModules.reduce((sum, m) => sum + (m.spec.wattage || 400), 0) / 1000;
+             const bestSpec = getBestInverterForSystem(totalSysKw, projectConfig?.type);
+             const curSpec = INVERTER_DATABASE.find(s => s.id === templateSpecId);
+             if (!curSpec || curSpec.capacityKw < totalSysKw / 10) {
+               templateSpecId = bestSpec.id;
+             }
          }
          if (!templateSpecId) templateSpecId = projectConfig?.defaultInverterId || INVERTER_DATABASE[0].id;
          

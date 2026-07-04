@@ -385,6 +385,10 @@ export default function Solar3DViewer({
   const wireSizeResult = useMemo(() => calculateWireSize({
     stringVoltageVoc: voc,
     stringCurrentIsc: isc,
+    // Voltage drop must use Impp (operating current), not Isc (fault current).
+    // Typical mono-PERC Impp ≈ 0.94 × Isc; without a separate UI input this is
+    // a good-faith estimate that keeps the result IEC-compliant.
+    stringCurrentImpp: isc * 0.94,
     wireLengthM: wireLen,
     cableType,
   }), [voc, isc, wireLen, cableType]);

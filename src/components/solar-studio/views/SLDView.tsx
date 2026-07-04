@@ -9,9 +9,25 @@
 // CEA 2013 / IEC 62446 / IS 732 / IS 3043 / IEC 60269-6 conventions.
 // =============================================================================
 
-import { useMemo } from 'react';
-import { useDesignStore, MODULE_DATABASE, INVERTER_DATABASE } from '../store/designStore';
+import { useEffect, useMemo, useState } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { jsPDF } from 'jspdf';
+import { svg2pdf } from 'svg2pdf.js';
+import { useDesignStore, MODULE_DATABASE, INVERTER_DATABASE, getEffectiveInverters } from '../store/designStore';
 import type { ModuleSpec, InverterSpec, DesignInverter } from '../store/types';
+import {
+  toStringSources,
+  buildProjectTotals,
+  buildInverterScope,
+  buildArraySummary,
+  buildStringElectricals,
+  validateStringVoltages,
+  layoutPanels,
+  computeArrayGroupLayout,
+  arrayGroupHeight,
+  type StringSource,
+  type ArrayGroupLayoutOptions,
+} from './sldModel';
 import {
   lightningArrestorPhoto,
   dcdbPhoto,
@@ -30,9 +46,9 @@ function standardFuse(amps: number): number {
   return standard.find(s => s >= amps) ?? Math.ceil(amps / 25) * 25;
 }
 
-/** Round up to the next standard breaker rating (A). */
+/** Round up to standard AC breaker (MCB/MCCB) rating (A). */
 function standardBreaker(amps: number): number {
-  const standard = [6, 10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 320, 400, 500, 630];
+  const standard = [10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000];
   return standard.find(s => s >= amps) ?? Math.ceil(amps / 100) * 100;
 }
 
@@ -69,10 +85,10 @@ interface InverterCalc {
   invSpec: InverterSpec;
   modSpec: ModuleSpec;
   totalStrings: number;
-  modulesPerString: number;
   totalModules: number;
-  stringVoc: number;
-  stringVmpp: number;
+  /** Per-string SOURCE data ({ id, moduleCount, mpptId }); carries NO voltages.
+   *  Electrical figures are derived on demand via `calculateElectrical`. */
+  strings: StringSource[];
   stringIsc: number;
   stringImpp: number;
   arrayKwp: number;
@@ -103,11 +119,106 @@ interface SldData {
   isThree: boolean;
   laRequired: boolean;
   earthPits: number;
-  primary: InverterCalc;
+  /** The currently-selected inverter's calc — drives the single drawn sheet.
+   *  (Replaces the old `primary = calcs[0]`; selection comes from `selectedInverter`.) */
+  selectedCalc: InverterCalc;
+  /** The clamped index of `selectedCalc` within `calcs`. Kept alongside
+   *  `selectedCalc` so the drawn scope label ("INVERTER-03") stays consistent
+   *  with the selector ("INVERTER 3 of 66"). */
+  selectedIndex: number;
   tiltText: string;
   orientText: string;
   tableText: string;
   arrays: ArrayGroup[];
+}
+
+/**
+ * Index-INDEPENDENT sheet inputs — everything that does NOT change with which
+ * inverter is selected: the full per-inverter `calcs` list, the whole-project
+ * totals, and the mounting summary text. `buildSheetData(base, index)` combines
+ * this with a chosen index to produce the per-sheet {@link SldData}. Computing
+ * this once and re-deriving per index is what lets the live render and the
+ * multi-page export share the exact same per-sheet derivation.
+ */
+interface SldBase {
+  calcs: InverterCalc[];
+  systemKwp: number;
+  totalModules: number;
+  totalStrings: number;
+  totalInverterKw: number;
+  laRequired: boolean;
+  earthPits: number;
+  tiltText: string;
+  orientText: string;
+  tableText: string;
+}
+
+/**
+ * `buildSheetData(base, index)` — derive the per-sheet {@link SldData} for an
+ * ARBITRARY inverter index from the index-independent {@link SldBase}. The index
+ * is clamped into range so the function is total. The live memo calls it with
+ * `selectedInverter`; the "Export All" loop calls it with every index
+ * `0..calcs.length-1`, so on-screen selection never affects the exported sheets.
+ *
+ * Pure w.r.t. `base` + `index` — no React, no DOM, no store access.
+ */
+function buildSheetData(base: SldBase, index: number): SldData {
+  const selectedIndex = Math.min(Math.max(0, index), base.calcs.length - 1);
+  const selectedCalc = base.calcs[selectedIndex];
+  const isThree = (selectedCalc.invSpec.phase || '').includes('Three');
+
+  // Split the selected inverter's strings into two displayed array groups
+  // (matching the reference sheet layout). One group when only one string.
+  const sizes = selectedCalc.inv.strings.map(s => s.moduleIds.length);
+  const half = Math.ceil(sizes.length / 2);
+  const arrays: ArrayGroup[] =
+    sizes.length > 1
+      ? [
+          { stringSizes: sizes.slice(0, half), stringStart: 1 },
+          { stringSizes: sizes.slice(half), stringStart: half + 1 },
+        ]
+      : [{ stringSizes: sizes, stringStart: 1 }];
+
+  return {
+    calcs: base.calcs,
+    systemKwp: base.systemKwp,
+    totalModules: base.totalModules,
+    totalStrings: base.totalStrings,
+    totalInverterKw: base.totalInverterKw,
+    isThree,
+    laRequired: base.laRequired,
+    earthPits: base.earthPits,
+    selectedCalc,
+    selectedIndex,
+    tiltText: base.tiltText,
+    orientText: base.orientText,
+    tableText: base.tableText,
+    arrays,
+  };
+}
+
+/**
+ * A single, standalone SLD sheet as a serializable `<svg>` — the SAME children
+ * the live render uses, wrapped in an `<svg viewBox="0 0 2380 1684">`. Used by
+ * "Export All" to render each inverter's sheet offscreen via
+ * `renderToStaticMarkup`, so export does not depend on the visible selection.
+ */
+function SldSheet({ data, projectName }: { data: SldData; projectName: string }) {
+  return (
+    <svg
+      viewBox="0 0 2380 1684"
+      preserveAspectRatio="xMidYMid meet"
+      xmlns="http://www.w3.org/2000/svg"
+      xmlnsXlink="http://www.w3.org/1999/xlink"
+      fontFamily="Arial, Helvetica, sans-serif"
+    >
+      <SldDefs />
+      <DrawingFrame />
+      <MainDiagram data={data} />
+      <TitleStrip data={data} projectName={projectName} />
+      <BottomTitleBar data={data} />
+    </svg>
+  );
 }
 
 // =============================================================================
@@ -115,7 +226,24 @@ interface SldData {
 export default function SLDView() {
   const store = useDesignStore();
 
-  const data = useMemo<SldData | null>(() => {
+  // Index into `calcs` selecting which inverter's sheet is drawn. Every inverter
+  // with strings is a first-class sheet; selection drives the diagram body,
+  // DCDB label, DC/AC cable tags, and the inverter photo.
+  const [selectedInverter, setSelectedInverter] = useState(0);
+
+  // Export-in-progress indicator: { current, total } while "Export All PDF" is
+  // running, otherwise null. Drives the progress text and disables the export
+  // buttons so a second export cannot be launched mid-run.
+  const [exportProgress, setExportProgress] = useState<{ current: number; total: number } | null>(null);
+
+  // ── Index-INDEPENDENT base ─────────────────────────────────────────────────
+  // All per-inverter `calcs` plus the whole-project totals and the mounting
+  // summary text — none of which depend on which inverter is selected. Computed
+  // ONCE here; `buildSheetData(base, index)` (a pure module-level helper) then
+  // derives the per-sheet `SldData` for ANY index. This lets both the live memo
+  // (using `selectedInverter`) and the export loop (iterating 0..N-1) share the
+  // exact same per-sheet derivation.
+  const base = useMemo<SldBase | null>(() => {
     const inverters = store.inverters.filter(i => i.strings.length > 0);
     if (inverters.length === 0) return null;
 
@@ -136,13 +264,12 @@ export default function SLDView() {
       }
 
       const totalStrings = inv.strings.length;
-      const modulesPerString = Math.round(
-        inv.strings.reduce((a, s) => a + s.moduleIds.length, 0) / totalStrings,
-      );
       const totalModules = inv.strings.reduce((a, s) => a + s.moduleIds.length, 0);
 
-      const stringVoc = modSpec.voc * modulesPerString;
-      const stringVmpp = modSpec.vmpp * modulesPerString;
+      // Carry per-string SOURCE data only. Electrical figures (Voc/Vmpp) are
+      // derived on demand from each string's ACTUAL module count via
+      // `calculateElectrical`, never from an averaged modulesPerString.
+      const strings = toStringSources(inv);
       const stringIsc = modSpec.isc;
       const stringImpp = modSpec.impp;
 
@@ -173,8 +300,8 @@ export default function SLDView() {
 
       calcs.push({
         inv, invSpec, modSpec,
-        totalStrings, modulesPerString, totalModules,
-        stringVoc, stringVmpp, stringIsc, stringImpp,
+        totalStrings, totalModules, strings,
+        stringIsc, stringImpp,
         arrayKwp, arrayDcCurrent, acNominalA, acDesignA,
         stringFuseA, dcMainA, dcIsolatorA, acBreakerA,
         dcStringCable, dcMainCable, acCable,
@@ -183,16 +310,15 @@ export default function SLDView() {
 
     if (calcs.length === 0) return null;
 
-    const systemKwp = calcs.reduce((a, c) => a + c.arrayKwp, 0);
-    const totalModules = calcs.reduce((a, c) => a + c.totalModules, 0);
-    const totalStrings = calcs.reduce((a, c) => a + c.totalStrings, 0);
-    const totalInverterKw = calcs.reduce((a, c) => a + c.invSpec.capacityKw, 0);
-    const primary = calcs[0];
-    const isThree = (primary.invSpec.phase || '').includes('Three');
+    // Whole-project totals as an explicit, distinct object (never conflated with
+    // a single inverter's scope).
+    const { systemKwp, totalModules, totalStrings, totalInverterKw } =
+      buildProjectTotals(calcs);
+
     const laRequired = systemKwp >= 5;            // rooftop LA per IS/IEC 62305
     const earthPits = laRequired ? 3 : 2;          // DC, AC (+ LA)
 
-    // Mounting summary from sub-arrays.
+    // Mounting summary from sub-arrays (index-independent).
     const tilts = Array.from(new Set(store.subArrays.map(s => Math.round(s.tilt))));
     const orientations = Array.from(new Set(store.subArrays.map(s => s.orientation)));
     const tiltText = tilts.length ? `${tilts.join(' / ')}°` : '—';
@@ -203,24 +329,25 @@ export default function SLDView() {
       ? `TABLE ${firstSa.tableCols}C x ${firstSa.tableRows}R`
       : 'TABLE —';
 
-    // Split the primary inverter's strings into two displayed array groups
-    // (matching the reference sheet layout). One group when only one string.
-    const sizes = primary.inv.strings.map(s => s.moduleIds.length);
-    const half = Math.ceil(sizes.length / 2);
-    const arrays: ArrayGroup[] =
-      sizes.length > 1
-        ? [
-            { stringSizes: sizes.slice(0, half), stringStart: 1 },
-            { stringSizes: sizes.slice(half), stringStart: half + 1 },
-          ]
-        : [{ stringSizes: sizes, stringStart: 1 }];
-
     return {
       calcs, systemKwp, totalModules, totalStrings, totalInverterKw,
-      isThree, laRequired, earthPits, primary, tiltText, orientText,
-      tableText, arrays,
+      laRequired, earthPits, tiltText, orientText, tableText,
     };
   }, [store.inverters, store.subArrays, store.projectConfig]);
+
+  // The live sheet for the currently-selected inverter — derived from `base` via
+  // the SAME `buildSheetData` helper the export loop uses.
+  const data = useMemo<SldData | null>(
+    () => (base ? buildSheetData(base, selectedInverter) : null),
+    [base, selectedInverter],
+  );
+
+  // Reset the selection to the first inverter whenever the number of inverters
+  // with strings changes, so the selected index never points out of range.
+  const inverterCount = base?.calcs.length ?? 0;
+  useEffect(() => {
+    setSelectedInverter(prev => (prev > inverterCount - 1 ? 0 : prev));
+  }, [inverterCount]);
 
   const handleExport = () => {
     const svgEl = document.getElementById('sld-svg');
@@ -235,10 +362,182 @@ export default function SLDView() {
     URL.revokeObjectURL(url);
   };
 
+  /**
+   * "Export All PDF" — produce ONE PDF page per inverter with strings using
+   * `jspdf` + `svg2pdf.js`. The page count always equals the number of inverters
+   * with strings (`base.calcs.length`), independent of the on-screen selection.
+   *
+   * Memory strategy: a strict render → add-page → discard loop holding AT MOST
+   * ONE SVG in memory at a time. Each iteration builds the sheet's SVG string via
+   * `renderToStaticMarkup`, parses it to a DOM element, embeds it with `svg2pdf`,
+   * then lets the element/string go out of scope before the next iteration. No
+   * array of all SVGs is ever retained, so peak memory stays roughly flat
+   * regardless of page count. A yield between pages keeps the UI responsive.
+   */
+  const handleExportAll = async () => {
+    if (!base || base.calcs.length === 0) return;   // guard: nothing to export
+    if (exportProgress) return;                       // already running
+
+    const total = base.calcs.length;
+
+    // A4 landscape in points. The sheet's own viewBox (2380 × 1684) is scaled to
+    // fit this page below via the svg2pdf width/height options.
+    const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+    const pageW = doc.internal.pageSize.getWidth();
+    const pageH = doc.internal.pageSize.getHeight();
+
+    // Fit the 2380×1684 sheet into the page preserving aspect ratio, centered.
+    const SHEET_W = 2380;
+    const SHEET_H = 1684;
+    const scale = Math.min(pageW / SHEET_W, pageH / SHEET_H);
+    const drawW = SHEET_W * scale;
+    const drawH = SHEET_H * scale;
+    const offsetX = (pageW - drawW) / 2;
+    const offsetY = (pageH - drawH) / 2;
+
+    setExportProgress({ current: 0, total });
+    // Let React paint the progress indicator before the (blocking) render work.
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+
+    try {
+      for (let i = 0; i < total; i++) {
+        setExportProgress({ current: i + 1, total });
+
+        // Build exactly ONE sheet's SVG at a time (render → embed → discard).
+        const sheetData = buildSheetData(base, i);
+        const svgString = renderToStaticMarkup(
+          <SldSheet data={sheetData} projectName={store.projectName || 'design'} />,
+        );
+        const svgElement = new DOMParser()
+          .parseFromString(svgString, 'image/svg+xml')
+          .documentElement;
+
+        await svg2pdf(svgElement as unknown as Element, doc, {
+          x: offsetX,
+          y: offsetY,
+          width: drawW,
+          height: drawH,
+        });
+
+        if (i < total - 1) doc.addPage();
+
+        // Yield so the discarded SVG can be collected and the UI stays
+        // responsive across hundreds of pages. (svgString / svgElement fall out
+        // of scope on the next iteration — no array of SVGs is retained.)
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      }
+
+      doc.save(`SLD_${store.projectName || 'design'}_ALL_${Date.now()}.pdf`);
+    } finally {
+      setExportProgress(null);
+    }
+  };
+
+  const isExporting = exportProgress !== null;
+
   return (
     <div className="studio-canvas-area" style={{ background: '#0f1117', overflow: 'auto' }}>
-      <div style={{ position: 'absolute', top: 12, right: 12, zIndex: 30, display: 'flex', gap: 8 }}>
-        <button className="topbar-action-btn" onClick={handleExport}>📥 Export SVG</button>
+      <div style={{ position: 'absolute', top: 12, right: 12, zIndex: 30, display: 'flex', gap: 8, alignItems: 'center' }}>
+        {data && data.calcs.length > 1 && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              background: '#1e293b',
+              border: '1px solid #334155',
+              borderRadius: 6,
+              padding: '4px 6px',
+            }}
+          >
+            <button
+              className="topbar-action-btn"
+              aria-label="Previous inverter"
+              disabled={selectedInverter <= 0}
+              onClick={() => setSelectedInverter(i => Math.max(0, i - 1))}
+              style={{ padding: '2px 8px', opacity: selectedInverter <= 0 ? 0.4 : 1 }}
+            >
+              ◀
+            </button>
+            <span style={{ color: '#e2e8f0', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>
+              INVERTER {selectedInverter + 1} of {data.calcs.length}
+            </span>
+            <button
+              className="topbar-action-btn"
+              aria-label="Next inverter"
+              disabled={selectedInverter >= data.calcs.length - 1}
+              onClick={() => setSelectedInverter(i => Math.min(data.calcs.length - 1, i + 1))}
+              style={{ padding: '2px 8px', opacity: selectedInverter >= data.calcs.length - 1 ? 0.4 : 1 }}
+            >
+              ▶
+            </button>
+            <select
+              aria-label="Jump to inverter"
+              value={selectedInverter}
+              onChange={e => setSelectedInverter(Number(e.target.value))}
+              style={{
+                background: '#0f172a',
+                color: '#e2e8f0',
+                border: '1px solid #334155',
+                borderRadius: 4,
+                fontSize: 12,
+                padding: '3px 4px',
+                maxWidth: 320,
+              }}
+            >
+              {data.calcs.map((calc, i) => {
+                const scope = buildInverterScope(calc, i);
+                return (
+                  <option key={i} value={i}>
+                    {scope.inverterLabel} — {scope.modules} modules, {scope.strings} strings,{' '}
+                    {scope.arrayKwp.toFixed(1)} kWp
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+        )}
+        {exportProgress && (
+          <span
+            role="status"
+            aria-live="polite"
+            style={{
+              color: '#fbbf24',
+              fontSize: 12,
+              fontWeight: 600,
+              whiteSpace: 'nowrap',
+              background: '#1e293b',
+              border: '1px solid #334155',
+              borderRadius: 6,
+              padding: '5px 10px',
+            }}
+          >
+            Generating sheet {exportProgress.current} of {exportProgress.total}…
+          </span>
+        )}
+        {data && data.calcs.length > 1 && (
+          <button
+            className="topbar-action-btn"
+            onClick={handleExportAll}
+            disabled={isExporting}
+            style={{
+              background: '#2563eb',
+              color: '#fff',
+              opacity: isExporting ? 0.5 : 1,
+              cursor: isExporting ? 'default' : 'pointer',
+            }}
+          >
+            🧾 Export All PDF
+          </button>
+        )}
+        <button
+          className="topbar-action-btn"
+          onClick={handleExport}
+          disabled={isExporting}
+          style={{ opacity: isExporting ? 0.5 : 1, cursor: isExporting ? 'default' : 'pointer' }}
+        >
+          📥 Export SVG
+        </button>
       </div>
 
       {!data ? (
@@ -378,31 +677,53 @@ const PANEL_H = 40;
 const PANEL_GAP = 1.6;
 const GROUP_GAP = 7;          // extra gap every 4 panels (separate tables)
 
-function panelRowWidth(count: number): number {
-  return count * (PANEL_W + PANEL_GAP) + Math.floor(Math.max(0, count - 1) / 4) * GROUP_GAP;
-}
+/** Vertical gap between wrapped rows of panels (px). */
+const PANEL_ROW_GAP = 8;
 
-/** One string of PV modules drawn as table(s) of portrait panels. */
-function PanelString({ x, y, count, maxShown = 16 }: { x: number; y: number; count: number; maxShown?: number }) {
-  const shown = Math.min(count, maxShown);
-  let px = 0;
-  const panels = Array.from({ length: shown }).map((_, i) => {
-    const cx = px;
-    px += PANEL_W + PANEL_GAP + ((i + 1) % 4 === 0 ? GROUP_GAP : 0);
-    return (
-      <g key={i} transform={`translate(${cx}, 0)`}>
-        <rect x="0" y="0" width={PANEL_W} height={PANEL_H} fill="url(#pv-cells)" stroke="#0b1f4d" strokeWidth="0.9" />
-      </g>
-    );
-  });
+/** Panels per row before a string wraps onto the next row. */
+const PANELS_PER_ROW = 16;
+
+/**
+ * Shared panel-grid + array-box geometry. `PanelString`, `ArrayGroupBlock`, and
+ * `MainDiagram` all derive their layout from THIS one object (via `layoutPanels`
+ * / `computeArrayGroupLayout` / `arrayGroupHeight`) so the drawn rectangles, the
+ * box height, and the DC-run placement always agree — no averaging, no
+ * `min(size, 16)` truncation anywhere.
+ */
+const ARRAY_LAYOUT_OPTS: ArrayGroupLayoutOptions = {
+  panelWidth: PANEL_W,
+  panelHeight: PANEL_H,
+  panelGap: PANEL_GAP,
+  groupGap: GROUP_GAP,
+  groupSize: 4,
+  rowGap: PANEL_ROW_GAP,
+  colsPerRow: PANELS_PER_ROW,
+  headerSpace: 46,
+  stringGap: 18,
+  bottomPad: 34,
+  leftMargin: 46,
+  rightMargin: 76,
+  minWidth: 300,
+};
+
+/**
+ * One string of PV modules drawn as table(s) of portrait panels. Every panel is
+ * drawn (no truncation): the layout helper wraps panels beyond `colsPerRow` onto
+ * subsequent rows so the drawn rectangle count always equals `count`. A small
+ * "= N" label restates the exact total for quick verification.
+ */
+function PanelString({ x, y, count }: { x: number; y: number; count: number }) {
+  const layout = layoutPanels(count, PANELS_PER_ROW, ARRAY_LAYOUT_OPTS);
   return (
     <g transform={`translate(${x}, ${y})`}>
-      {panels}
-      {count > shown && (
-        <text x={panelRowWidth(shown) + 6} y={PANEL_H / 2 + 4} fontSize="11" fontStyle="italic" fill="#334155">
-          +{count - shown}
-        </text>
-      )}
+      {layout.positions.map((p) => (
+        <g key={p.index} transform={`translate(${p.x}, ${p.y})`}>
+          <rect x="0" y="0" width={PANEL_W} height={PANEL_H} fill="url(#pv-cells)" stroke="#0b1f4d" strokeWidth="0.9" />
+        </g>
+      ))}
+      <text x={layout.width + 6} y={PANEL_H / 2 + 4} fontSize="11" fontStyle="italic" fill="#334155">
+        = {count}
+      </text>
     </g>
   );
 }
@@ -412,12 +733,22 @@ function ArrayGroupBlock({ calc, group, index, x, y }: {
 }) {
   const { modSpec } = calc;
   const stringCount = group.stringSizes.length;
-  const rowGap = Math.min(96, Math.max(58, 470 / Math.max(1, stringCount)));
-  const maxRowW = panelRowWidth(Math.min(Math.max(...group.stringSizes, 1), 16)) + 44;
-  const boxW = Math.max(300, maxRowW + 56);
-  const boxH = stringCount * rowGap + 74;
+
+  // Derive per-string rows and the box dimensions from the ACTUAL module counts
+  // and the wrapped row layout — NO averaging, NO `min(size, 16)` truncation. A
+  // string of >16 modules occupies its true `rowCount` rows and the box grows to
+  // contain every drawn panel. `MainDiagram` uses the SAME helper for DC-run
+  // placement, so the box heights always agree.
+  const groupLayout = computeArrayGroupLayout(group.stringSizes, ARRAY_LAYOUT_OPTS);
+  const { boxW, boxH } = groupLayout;
   const panels = group.stringSizes.reduce((a, b) => a + b, 0);
-  const perString = Math.round(panels / Math.max(1, stringCount));
+
+  const leftMargin = ARRAY_LAYOUT_OPTS.leftMargin ?? 46;
+
+  // First string's first-row width — used to place the circled string number and
+  // take-off wires to the RIGHT of a full row (colCount up to 16), per string.
+  const firstRowWidth = (size: number) =>
+    layoutPanels(Math.min(size, PANELS_PER_ROW), PANELS_PER_ROW, ARRAY_LAYOUT_OPTS).width;
 
   return (
     <g transform={`translate(${x}, ${y})`}>
@@ -430,29 +761,29 @@ function ArrayGroupBlock({ calc, group, index, x, y }: {
         TOTAL STRING : {stringCount}
       </text>
       <text x={boxW - 12} y="22" textAnchor="end" fontSize="12" fontStyle="italic" fill="#111">
-        {perString} PANEL EACH STRING
+        {panels} PANELS
       </text>
 
       {/* rotated capacity label on the left flank */}
       <VTag x={-18} y={boxH / 2} size={15}
         text={`${panels} PANELS - ${modSpec.brand.toUpperCase()} ${modSpec.wattage}W ${(modSpec.cellType || 'MONO').toUpperCase()}`} />
 
-      {group.stringSizes.map((size, i) => {
-        const sy = 46 + i * rowGap;
+      {groupLayout.strings.map((sl, i) => {
+        const sy = sl.y;
         const stringNo = group.stringStart + i;
-        const rowW = panelRowWidth(Math.min(size, 16));
+        const rowW = firstRowWidth(sl.size);
         return (
           <g key={i}>
-            <PanelString x={46} y={sy} count={size} />
-            {/* circled string number */}
-            <circle cx={46 + rowW + 30} cy={sy + PANEL_H / 2} r="14" fill="white" stroke="#16a34a" strokeWidth="1.6" />
-            <text x={46 + rowW + 30} y={sy + PANEL_H / 2 - 6} textAnchor="middle" fontSize="7" fill="#16a34a">STRING</text>
-            <text x={46 + rowW + 30} y={sy + PANEL_H / 2 + 8} textAnchor="middle" fontSize="12" fontWeight="bold" fill="#16a34a">
+            <PanelString x={leftMargin} y={sy} count={sl.size} />
+            {/* circled string number, to the right of the string's first row */}
+            <circle cx={leftMargin + rowW + 30} cy={sy + PANEL_H / 2} r="14" fill="white" stroke="#16a34a" strokeWidth="1.6" />
+            <text x={leftMargin + rowW + 30} y={sy + PANEL_H / 2 - 6} textAnchor="middle" fontSize="7" fill="#16a34a">STRING</text>
+            <text x={leftMargin + rowW + 30} y={sy + PANEL_H / 2 + 8} textAnchor="middle" fontSize="12" fontWeight="bold" fill="#16a34a">
               {stringNo}
             </text>
             {/* string +/− take-off to the left bus */}
-            <Wire d={`M 46 ${sy + PANEL_H - 6} H 30`} color="#dc2626" width={1.3} />
-            <Wire d={`M 46 ${sy + PANEL_H - 1} H 24`} color="#2563eb" width={1.3} />
+            <Wire d={`M ${leftMargin} ${sy + PANEL_H - 6} H 30`} color="#dc2626" width={1.3} />
+            <Wire d={`M ${leftMargin} ${sy + PANEL_H - 1} H 24`} color="#2563eb" width={1.3} />
           </g>
         );
       })}
@@ -469,7 +800,12 @@ function ArrayGroupBlock({ calc, group, index, x, y }: {
 // =============================================================================
 
 function MainDiagram({ data }: { data: SldData }) {
-  const { primary, arrays, isThree, laRequired, calcs } = data;
+  const { selectedCalc, selectedIndex, arrays, isThree, laRequired } = data;
+
+  // Per-inverter scope descriptor — this sheet depicts ONE inverter's scope.
+  // Uses the SAME clamped index that drives the selector ("INVERTER 3 of 66"),
+  // so the drawn label ("INVERTER-03") stays consistent with the selection.
+  const scope = buildInverterScope(selectedCalc, selectedIndex);
 
   // Layout anchors
   const a1x = 150, a1y = 140;
@@ -477,15 +813,11 @@ function MainDiagram({ data }: { data: SldData }) {
   const arr1 = arrays[0];
   const arr2 = arrays[1];
 
-  const s1 = arr1.stringSizes.length;
-  const rowGap1 = Math.min(96, Math.max(58, 470 / Math.max(1, s1)));
-  const box1H = s1 * rowGap1 + 74;
-  let box2H = 0;
-  if (arr2) {
-    const s2 = arr2.stringSizes.length;
-    const rowGap2 = Math.min(96, Math.max(58, 470 / Math.max(1, s2)));
-    box2H = s2 * rowGap2 + 74;
-  }
+  // Box heights derived from ACTUAL per-string counts via the SAME layout helper
+  // `ArrayGroupBlock` draws with (no uniform `rowGap`, no averaging), so ARRAY-2
+  // and the DC runs are placed clear of the (possibly wrapped) arrays.
+  const box1H = arrayGroupHeight(arr1.stringSizes, ARRAY_LAYOUT_OPTS);
+  const box2H = arr2 ? arrayGroupHeight(arr2.stringSizes, ARRAY_LAYOUT_OPTS) : 0;
 
   const dcRunY = Math.max(a1y + box1H, a2y + box2H) + 70;   // horizontal DC run level
 
@@ -501,38 +833,209 @@ function MainDiagram({ data }: { data: SldData }) {
 
   return (
     <g>
+      {/* ── PER-INVERTER SCOPE HEADER ──────────────────────────────────────
+          Drawn INSIDE the SVG (part of the exported sheet). Makes explicit that
+          this sheet depicts a SINGLE inverter's scope, using that inverter's OWN
+          totals — never the whole-project totals. */}
+      <g>
+        <rect x="150" y="70" width="1000" height="46" fill="#ecfdf5" stroke="#16a34a" strokeWidth="1.6" />
+        <text x="166" y="100" fontSize="22" fontWeight="bold" fill="#111">
+          {`SLD FOR ${scope.inverterLabel} — PV Modules: ${scope.modules}, Strings: ${scope.strings}, DC Capacity: ${scope.arrayKwp.toFixed(2)} kWp`}
+        </text>
+      </g>
+
       {/* ── ARRAYS ─────────────────────────────────────────────────────── */}
       <Tag x={34} y={a1y + 40} text="GI" size={15} bold anchor="start" />
       <Tag x={34} y={a1y + 60} text="MOUNTING" size={15} bold anchor="start" />
       <Tag x={34} y={a1y + 80} text="STRUCTURE" size={15} bold anchor="start" />
-      <ArrayGroupBlock calc={primary} group={arr1} index={0} x={a1x} y={a1y} />
+      <ArrayGroupBlock calc={selectedCalc} group={arr1} index={0} x={a1x} y={a1y} />
       {arr2 && (
         <>
-          <ArrayGroupBlock calc={primary} group={arr2} index={1} x={a2x} y={a2y} />
+          <ArrayGroupBlock calc={selectedCalc} group={arr2} index={1} x={a2x} y={a2y} />
           <Tag x={a2x + 460} y={a2y - 40} text="GI MOUNTING" size={15} bold anchor="start" />
           <Tag x={a2x + 460} y={a2y - 20} text="STRUCTURE" size={15} bold anchor="start" />
           <Wire d={`M ${a2x + 452} ${a2y - 34} L ${a2x + 380} ${a2y + 30}`} color="#334155" width={0.8} />
         </>
       )}
 
-      {/* ── Array summary box ──────────────────────────────────────────── */}
-      <g transform="translate(1290, 150)">
-        <rect x="0" y="0" width="470" height={arr2 ? 112 : 90} fill="white" stroke="#16a34a" strokeWidth="1.4" />
-        <text x="16" y="28" fontSize="17" fontStyle="italic" fontWeight="bold" fill="#111">
-          TOTAL ARRAY = {arrays.length}
-        </text>
-        <text x="16" y="52" fontSize="15" fontStyle="italic" fill="#111">
-          TOTAL STRING = {primary.totalStrings}
-        </text>
-        <text x="16" y="76" fontSize="15" fontStyle="italic" fill="#111">
-          ARRAY 1 = {arr1.stringSizes.length} STRINGS X {arr1.stringSizes[0] ?? 0} PANEL EACH STRING
-        </text>
-        {arr2 && (
-          <text x="16" y="100" fontSize="15" fontStyle="italic" fill="#111">
-            ARRAY 2 = {arr2.stringSizes.length} STRINGS X {arr2.stringSizes[0] ?? 0} PANEL EACH STRING
-          </text>
-        )}
-      </g>
+      {/* ── Array summary box ──────────────────────────────────────────────
+          Enumerates each string's ACTUAL panel count from `buildArraySummary`
+          (the single source of truth — no `arr.stringSizes[0]` first-string
+          assumption). Each array line is a compact bracket list of the real
+          per-string `moduleIds.length` values, e.g. "ARRAY 1 = [22, 22, 18]",
+          so the written summary is accurate for every string, uniform or not.
+          The box height grows with the number of lines so nothing overflows. */}
+      {(() => {
+        const summary = buildArraySummary(selectedCalc.inv);
+        const startY = 28;      // baseline of the first line
+        const step = 24;        // vertical distance between lines
+        // Line 0: TOTAL ARRAY, Line 1: TOTAL STRING, then one line per group.
+        const lineCount = 2 + summary.groups.length;
+        const lastY = startY + (lineCount - 1) * step;
+        const boxH = lastY + 14;
+
+        return (
+          <g transform="translate(1290, 150)">
+            <rect x="0" y="0" width="470" height={boxH} fill="white" stroke="#16a34a" strokeWidth="1.4" />
+            <text x="16" y={startY} fontSize="17" fontStyle="italic" fontWeight="bold" fill="#111">
+              TOTAL ARRAY = {arrays.length}
+            </text>
+            <text x="16" y={startY + step} fontSize="15" fontStyle="italic" fill="#111">
+              TOTAL STRING = {selectedCalc.totalStrings}
+            </text>
+            {summary.groups.map((group, gi) => (
+              <text
+                key={gi}
+                x="16"
+                y={startY + (2 + gi) * step}
+                fontSize="15"
+                fontStyle="italic"
+                fill="#111"
+              >
+                ARRAY {gi + 1} = [{group.map((s) => s.actualPanelCount).join(', ')}] PANELS
+              </text>
+            ))}
+          </g>
+        );
+      })()}
+
+      {/* ── STRING ELECTRICALS box ─────────────────────────────────────────
+          Per-string Voc/Vmpp DERIVED ON DEMAND from each string's ACTUAL module
+          count via `buildStringElectricals` (voc = modSpec.voc × moduleCount) —
+          never an averaged modulesPerString. Shows BOTH the per-string values
+          (labeled S01/S02/… by position, matching the circled string numbers)
+          AND the honest min–max range. For uniform strings every value is equal
+          and the range collapses to the single legacy value. Drawn INSIDE the
+          SVG so it is part of the exported sheet. For large string counts the
+          per-string enumeration is capped (the range is ALWAYS shown) so the box
+          never overflows into the inverter photo below. */}
+      {(() => {
+        const electricals = buildStringElectricals(selectedCalc.inv, selectedCalc.modSpec);
+        const scope = buildInverterScope(selectedCalc, selectedIndex);
+        // Round voltages to whole volts (e.g. 913 V) for a clean, readable sheet.
+        const fmt = (v: number) => Math.round(v);
+        const label = (i: number) => `S${String(i + 1).padStart(2, '0')}`;
+
+        const vocs = electricals.map((e) => e.voc);
+        const vmpps = electricals.map((e) => e.vmpp);
+        const isc = electricals[0]?.isc ?? selectedCalc.modSpec.isc;
+        const impp = electricals[0]?.impp ?? selectedCalc.modSpec.impp;
+
+        // Wrap the per-string entries into fixed-width rows; cap the enumeration
+        // for very large inverters (the range line below always shows the full
+        // extent, so no information is lost). Real inverters carry only a handful
+        // of strings, so 12 covers every practical case fully; beyond that we
+        // keep the box short (clear of the equipment row below) and rely on the
+        // always-shown range.
+        const PER_ROW = 6;
+        const MAX_ENUM = 12;
+        const capped = electricals.length > MAX_ENUM;
+        const shown = capped ? MAX_ENUM : electricals.length;
+        const chunk = (entries: string[]) => {
+          const rows: string[] = [];
+          for (let i = 0; i < entries.length; i += PER_ROW) {
+            rows.push(entries.slice(i, i + PER_ROW).join(',  '));
+          }
+          return rows;
+        };
+        const vocEntries = electricals.slice(0, shown).map((e, i) => `${label(i)}: ${fmt(e.voc)}`);
+        const vmppEntries = electricals.slice(0, shown).map((e, i) => `${label(i)}: ${fmt(e.vmpp)}`);
+        const vocRows = chunk(vocEntries);
+        const vmppRows = chunk(vmppEntries);
+        const moreNote = capped ? `  … (+${electricals.length - shown} more)` : '';
+
+        // Assemble the display lines in order, each with a style flag.
+        type Line = { text: string; bold?: boolean; header?: boolean; muted?: boolean; warn?: boolean; ok?: boolean };
+        const lines: Line[] = [];
+        lines.push({ text: 'Voc (per string, V):', header: true });
+        vocRows.forEach((r, i) => lines.push({ text: r + (i === vocRows.length - 1 ? moreNote : '') }));
+        lines.push({
+          text: `Range: ${fmt(Math.min(...vocs))}–${fmt(Math.max(...vocs))} V`,
+          bold: true,
+        });
+        lines.push({ text: 'Vmpp (per string, V):', header: true });
+        vmppRows.forEach((r, i) => lines.push({ text: r + (i === vmppRows.length - 1 ? moreNote : '') }));
+        lines.push({
+          text: `Range: ${fmt(Math.min(...vmpps))}–${fmt(Math.max(...vmpps))} V`,
+          bold: true,
+        });
+        lines.push({
+          text: `Isc: ${isc} A   Impp: ${impp} A  (module-level)`,
+          muted: true,
+        });
+
+        // ── Per-string cold-Voc / MPPT-window validation ────────────────────
+        // Runs PER STRING (never on an average) and flags the SPECIFIC violating
+        // string ID(s). Cold Voc uses the same correction as sld-calculator.ts
+        // (`voc × (1 + tempCoeffVoc × (Tmin − 25)) × moduleCount`) against the
+        // inverter's `maxInputVoltage × 0.95` ceiling; STC Vmpp is checked
+        // against the MPPT window (`minMpptVoltage`/`maxMpptVoltage`, with the
+        // calculator's `maxInputVoltage × 0.15` / `× 0.9` fallbacks). No site
+        // design temperature is carried in the store, so the min ambient
+        // temperature defaults to −10 °C (matching sld-calculator.ts); this is
+        // noted on the sheet for transparency.
+        const validation = validateStringVoltages(
+          selectedCalc.inv,
+          selectedCalc.modSpec,
+          selectedCalc.invSpec,
+        );
+        // Warning rows are rendered as their own styled lines below the muted
+        // Isc/Impp line so the box grows to contain them (no overlap with the
+        // equipment row below). Cap the enumeration for very large inverters and
+        // summarise the remainder so the box stays a sensible height.
+        const MAX_WARN = 8;
+        const shownWarnings = validation.warnings.slice(0, MAX_WARN);
+        lines.push({
+          text: `MPPT window ${Math.round(validation.mpptMin)}–${Math.round(validation.mpptMax)} V · max input ${Math.round(validation.maxInputCeiling)} V (95%) · Tmin ${validation.ambientTempMin}°C`,
+          muted: true,
+        });
+        if (validation.warnings.length === 0) {
+          lines.push({ text: '✓ all strings within limits', ok: true });
+        } else {
+          shownWarnings.forEach((w) => lines.push({ text: `⚠ ${w.message}`, warn: true }));
+          if (validation.warnings.length > shownWarnings.length) {
+            lines.push({
+              text: `⚠ (+${validation.warnings.length - shownWarnings.length} more string warnings)`,
+              warn: true,
+            });
+          }
+        }
+
+        const boxW = 470;
+        const titleY = 26;
+        const startY = 50;   // first content line baseline
+        const step = 20;
+        const boxH = startY + lines.length * step - step + 16;
+
+        return (
+          <g transform="translate(1290, 300)">
+            <rect x="0" y="0" width={boxW} height={boxH} fill="white" stroke="#2563eb" strokeWidth="1.4" />
+            <rect x="0" y="0" width={boxW} height="34" fill="#eff6ff" stroke="#2563eb" strokeWidth="1.4" />
+            <text x="16" y={titleY} fontSize="15" fontWeight="bold" fill="#111">
+              STRING ELECTRICALS ({scope.inverterLabel})
+            </text>
+            {lines.map((ln, i) => (
+              <text
+                key={i}
+                x="16"
+                y={startY + i * step}
+                fontSize={ln.header ? 12 : 13}
+                fontStyle="italic"
+                fontWeight={ln.bold || ln.header || ln.warn ? 'bold' : 'normal'}
+                fill={
+                  ln.warn ? '#dc2626'
+                    : ln.ok ? '#16a34a'
+                      : ln.muted ? '#64748b'
+                        : ln.header ? '#1e3a8a'
+                          : '#111'
+                }
+              >
+                {ln.text}
+              </text>
+            ))}
+          </g>
+        );
+      })()}
 
       {/* ── LIGHTNING ARRESTOR (photo) ─────────────────────────────────── */}
       {laRequired && (
@@ -558,39 +1061,34 @@ function MainDiagram({ data }: { data: SldData }) {
       )}
       <Wire d={`M ${dcdbX - 16} ${dcRunY - 14} V ${eqY + 80} H ${dcdbX}`} color="#dc2626" width={1.4} />
       <Wire d={`M ${dcdbX - 22} ${dcRunY + 6} V ${eqY + 92} H ${dcdbX}`} color="#2563eb" width={1.4} />
-      <Tag x={(a1x + dcdbX) / 2} y={dcRunY - 22} text={`${primary.dcStringCable} DC CABLE`} size={14} bold />
+      <Tag x={(a1x + dcdbX) / 2} y={dcRunY - 22} text={`${selectedCalc.dcStringCable} DC CABLE`} size={14} bold />
 
       {/* ── DCDB (photo) ───────────────────────────────────────────────── */}
       <Photo
         href={dcdbPhoto} x={dcdbX} y={eqY} w={132} h={182}
-        label={[`DCDB ${primary.totalStrings} IN ${primary.totalStrings} OUT`]}
+        label={[`DCDB ${selectedCalc.totalStrings} IN ${selectedCalc.totalStrings} OUT`]}
       />
       <text x={dcdbX + 66} y={eqY + 205} textAnchor="middle" fontSize="11" fontStyle="italic" fill="#334155">
-        {primary.stringFuseA}A gPV / SPD / {primary.dcMainA}A MCB
+        {selectedCalc.stringFuseA}A gPV / SPD / {selectedCalc.dcMainA}A MCB
       </text>
 
       {/* DCDB → inverter */}
       <Wire d={`M ${dcdbX + 132} ${eqY + 80} H ${invX}`} color="#dc2626" width={1.4} />
       <Wire d={`M ${dcdbX + 132} ${eqY + 92} H ${invX}`} color="#2563eb" width={1.4} />
-      <Tag x={(dcdbX + 132 + invX) / 2} y={eqY + 50} text={`${primary.dcMainCable} DC CABLE`} size={13} bold />
-      <Tag x={(dcdbX + 132 + invX) / 2} y={eqY + 66} text={`VIA ${primary.dcIsolatorA}A DC ISOLATOR`} size={11} />
+      <Tag x={(dcdbX + 132 + invX) / 2} y={eqY + 50} text={`${selectedCalc.dcMainCable} DC CABLE`} size={13} bold />
+      <Tag x={(dcdbX + 132 + invX) / 2} y={eqY + 66} text={`VIA ${selectedCalc.dcIsolatorA}A DC ISOLATOR`} size={11} />
 
       {/* ── INVERTER (photo) ───────────────────────────────────────────── */}
       <Photo
         href={inverterPhoto} x={invX} y={eqY - 20} w={200} h={202}
         label={[
-          `${primary.invSpec.capacityKw} KW  ${isThree ? '3PH' : '1PH'}`,
-          `INVERTER - ${primary.invSpec.brand.toUpperCase()}`,
+          `${selectedCalc.invSpec.capacityKw} KW  ${isThree ? '3PH' : '1PH'}`,
+          `INVERTER - ${selectedCalc.invSpec.brand.toUpperCase()}`,
         ]}
       />
       <text x={invX + 110} y={eqY + 205} textAnchor="middle" fontSize="11" fontStyle="italic" fill="#334155">
-        {primary.invSpec.model} • {primary.invSpec.mpptCount} MPPT
+        {selectedCalc.invSpec.model} • {selectedCalc.invSpec.mpptCount} MPPT
       </text>
-      {calcs.length > 1 && (
-        <text x={invX + 110} y={eqY + 222} textAnchor="middle" fontSize="11" fontStyle="italic" fill="#64748b">
-          (x{calcs.length} INVERTERS — PRIMARY SHOWN)
-        </text>
-      )}
       {/* Wi-Fi / internet drop (left of the caption text) */}
       <Wire d={`M ${invX + 30} ${eqY + 182} V ${eqY + 320}`} color="#7c3aed" width={1.1} dash="6,4" />
       <VTag x={invX + 18} y={eqY + 280} text="WIFI - INTERNET" size={11} />
@@ -599,8 +1097,8 @@ function MainDiagram({ data }: { data: SldData }) {
       {acColors.map((c, i) => (
         <Wire key={i} d={`M ${invX + 200} ${eqY + 60 + i * 10} H ${acdbX}`} color={c} width={1.4} />
       ))}
-      <Tag x={(invX + 200 + acdbX) / 2} y={eqY + 44} text={`${primary.acCable.cores} FLEXI`} size={13} bold />
-      <Tag x={(invX + 200 + acdbX) / 2} y={eqY + 30} text={`${primary.acCable.size} AC CABLE`} size={13} bold />
+      <Tag x={(invX + 200 + acdbX) / 2} y={eqY + 44} text={`${selectedCalc.acCable.cores} FLEXI`} size={13} bold />
+      <Tag x={(invX + 200 + acdbX) / 2} y={eqY + 30} text={`${selectedCalc.acCable.size} AC CABLE`} size={13} bold />
 
       {/* ── ACDB (photo) ───────────────────────────────────────────────── */}
       <Photo
@@ -608,7 +1106,7 @@ function MainDiagram({ data }: { data: SldData }) {
         label={[`ACDB ${isThree ? '3PH' : '1PH'}`]}
       />
       <text x={acdbX + 59} y={eqY + 170} textAnchor="middle" fontSize="11" fontStyle="italic" fill="#334155">
-        {primary.acBreakerA}A {isThree ? '4P' : '2P'} MCB / SPD T-II / RCCB 300mA
+        {selectedCalc.acBreakerA}A {isThree ? '4P' : '2P'} MCB / SPD T-II / RCCB 300mA
       </text>
 
       {/* ── ACDB → SOLAR METER (armoured AC feeder) ────────────────────── */}
@@ -617,8 +1115,8 @@ function MainDiagram({ data }: { data: SldData }) {
           d={`M ${acdbX + 118} ${eqY + 50 + i * 10} H ${smX + 250 + i * 8} V ${botY + 24 + i * 8} H ${smX + 170}`}
           color={c} width={1.4} />
       ))}
-      <Tag x={smX + 230} y={(eqY + botY) / 2 + 40} text={`${primary.acCable.cores} ${primary.acCable.size}`} size={13} bold anchor="end" />
-      <Tag x={smX + 230} y={(eqY + botY) / 2 + 58} text={`${primary.acCable.material} AC CABLE`} size={13} bold anchor="end" />
+      <Tag x={smX + 230} y={(eqY + botY) / 2 + 40} text={`${selectedCalc.acCable.cores} ${selectedCalc.acCable.size}`} size={13} bold anchor="end" />
+      <Tag x={smX + 230} y={(eqY + botY) / 2 + 58} text={`${selectedCalc.acCable.material} AC CABLE`} size={13} bold anchor="end" />
 
       {/* ── BOTTOM ROW: meters & panels ────────────────────────────────── */}
       {/* Solar meter (photo) */}
@@ -714,7 +1212,7 @@ function EarthPits({ x, y, laRequired }: { x: number; y: number; laRequired: boo
 const RX = 1968;              // left edge of strip
 
 function TitleStrip({ data, projectName }: { data: SldData; projectName: string }) {
-  const { primary, systemKwp, totalModules, totalStrings, totalInverterKw } = data;
+  const { selectedCalc, systemKwp, totalModules, totalStrings, totalInverterKw } = data;
   const today = new Date().toLocaleDateString('en-GB');
 
   return (
@@ -802,25 +1300,40 @@ function TitleStrip({ data, projectName }: { data: SldData; projectName: string 
       <line x1={RX} y1={806} x2={2358} y2={806} stroke="#111" strokeWidth="0.9" />
 
       {/* ── Summary ──────────────────────────────────────────────────── */}
+      {/* Project-wide totals and this-sheet equipment are kept in separate,
+          clearly labeled groups so the whole-project aggregate figures are
+          never conflated with the single-inverter scope drawn on the sheet
+          body (see the per-inverter scope header). */}
       <text x={RX + 14} y={828} fontSize="13" fontWeight="bold" fill="#111">SUMMARY</text>
       <line x1={RX} y1={838} x2={2358} y2={838} stroke="#111" strokeWidth="0.7" />
-      {[
-        ['PROPOSED CAPACITY', `${systemKwp.toFixed(2)} kWp`],
-        ['TOTAL NO. OF PV MODULES', `${totalModules} [${totalStrings} STRINGS]`],
-        ['PV MODULE CAPACITY', `${primary.modSpec.wattage}Wp ${(primary.modSpec.cellType || 'MONO').toUpperCase()}`],
-        ['PV MODULE MAKE', primary.modSpec.brand.toUpperCase()],
-        ['PV MODULE DIMENSION', `${primary.modSpec.lengthMm} x ${primary.modSpec.widthMm} x 35 mm`],
+      {([
+        { heading: 'PROJECT TOTALS (ALL INVERTERS)' },
+        ['PROPOSED CAPACITY (PROJECT)', `${systemKwp.toFixed(2)} kWp`],
+        ['TOTAL PV MODULES (ALL INVERTERS)', `${totalModules} [${totalStrings} STRINGS]`],
+        ['TOTAL INVERTER CAPACITY (ALL INV.)', `${totalInverterKw} kW`],
+        ['PROJECT DC : AC RATIO', `${(systemKwp / totalInverterKw).toFixed(2)} : 1`],
+        { heading: 'EQUIPMENT (THIS SHEET)' },
+        ['PV MODULE CAPACITY', `${selectedCalc.modSpec.wattage}Wp ${(selectedCalc.modSpec.cellType || 'MONO').toUpperCase()}`],
+        ['PV MODULE MAKE', selectedCalc.modSpec.brand.toUpperCase()],
+        ['PV MODULE DIMENSION', `${selectedCalc.modSpec.lengthMm} x ${selectedCalc.modSpec.widthMm} x 35 mm`],
         ['PV MOUNTING ORIENTATION', data.orientText],
         ['MODULE POST TILT ANGLE', data.tiltText],
         ['MOUNTING TABLE', data.tableText],
-        ['INVERTER', `${primary.invSpec.brand.toUpperCase()} ${primary.invSpec.model}`],
-        ['INVERTER CAPACITY', `${totalInverterKw} kW`],
-        ['DC : AC RATIO', `${(systemKwp / totalInverterKw).toFixed(2)} : 1`],
-        ['DC STRING CABLE', primary.dcStringCable],
-        ['AC CABLE', `${primary.acCable.cores} ${primary.acCable.size} ${primary.acCable.material}`],
+        ['INVERTER', `${selectedCalc.invSpec.brand.toUpperCase()} ${selectedCalc.invSpec.model}`],
+        ['DC STRING CABLE', selectedCalc.dcStringCable],
+        ['AC CABLE', `${selectedCalc.acCable.cores} ${selectedCalc.acCable.size} ${selectedCalc.acCable.material}`],
         ['EARTHING', `${data.earthPits} PITS, 6 SQMM CU, <5Ω`],
-      ].map(([k, v], i) => {
-        const y = 860 + i * 24;
+      ] as (string[] | { heading: string })[]).map((entry, i) => {
+        const y = 858 + i * 21;
+        if (!Array.isArray(entry)) {
+          return (
+            <g key={i}>
+              <text x={RX + 14} y={y} fontSize="10.5" fontWeight="bold" fill="#0b3d91">{entry.heading}</text>
+              <line x1={RX + 14} y1={y + 4} x2={2358 - 14} y2={y + 4} stroke="#0b3d91" strokeWidth="0.6" />
+            </g>
+          );
+        }
+        const [k, v] = entry;
         return (
           <g key={i}>
             <text x={RX + 14} y={y} fontSize="10.5" fill="#111">{k}</text>
@@ -952,12 +1465,17 @@ function BottomTitleBar({ data }: { data: SldData }) {
       </text>
 
       <line x1={1240} y1={1520} x2={1240} y2={1662} stroke="#111" strokeWidth="0.9" />
-      <text x={1268} y={1572} fontSize="19" fontStyle="italic" fill="#111">
-        TOTAL CAPACITY OF MODULES
+      {/* Project-wide aggregate figures — explicitly labeled as ALL-INVERTER
+          totals so they are never read as the single-inverter sheet scope. */}
+      <text x={1268} y={1546} fontSize="13" fontWeight="bold" fontStyle="italic" fill="#0b3d91">
+        PROJECT TOTALS (ALL INVERTERS)
+      </text>
+      <text x={1268} y={1584} fontSize="18" fontStyle="italic" fill="#111">
+        TOTAL CAPACITY OF MODULES (ALL INV.)
         <tspan fontWeight="bold"> : {systemKwp.toFixed(2)} KW</tspan>
       </text>
-      <text x={1268} y={1622} fontSize="19" fontStyle="italic" fill="#111">
-        TOTAL CAPACITY OF INVERTER
+      <text x={1268} y={1628} fontSize="18" fontStyle="italic" fill="#111">
+        TOTAL CAPACITY OF INVERTER (ALL INV.)
         <tspan fontWeight="bold"> : {totalInverterKw} KW</tspan>
       </text>
 

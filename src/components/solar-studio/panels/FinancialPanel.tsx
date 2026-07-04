@@ -8,7 +8,7 @@
 // =============================================================================
 
 import { useMemo, useState } from 'react';
-import { useDesignStore, MODULE_DATABASE, INVERTER_DATABASE } from '../store/designStore';
+import { useDesignStore, MODULE_DATABASE, INVERTER_DATABASE, getEffectiveInverters } from '../store/designStore';
 import { calculateFinancials } from '../engine/FinancialEngine';
 import type { ProposalData } from './ProposalDocument';
 
@@ -73,8 +73,9 @@ export default function FinancialPanel() {
         .find(Boolean);
       const moduleModel = firstSpec ? `${firstSpec.brand} ${firstSpec.model} (${firstSpec.wattage}W)` : '—';
 
+      const effectiveInverters = getEffectiveInverters(store.inverters, store.subArrays, store.projectConfig);
       const invGroups = new Map<string, number>();
-      for (const inv of store.inverters) {
+      for (const inv of effectiveInverters) {
         const spec = INVERTER_DATABASE.find(x => x.id === inv.inverterSpecId);
         const key = spec ? `${spec.brand} ${spec.model}` : 'Inverter';
         invGroups.set(key, (invGroups.get(key) ?? 0) + (inv.quantity || 1));

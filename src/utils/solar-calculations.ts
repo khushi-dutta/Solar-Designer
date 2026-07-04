@@ -202,9 +202,9 @@ export function calculateTreeShadow(
   crownHeight: number,
   shadowVector: ShadowVector,
   solarPosition: SolarPosition
-): { centerX: number; centerY: number; radiusX: number; radiusY: number } {
+): { centerX: number; centerY: number; radiusX: number; radiusY: number; shadowAzimuthRad: number } {
   if (!solarPosition.isAboveHorizon) {
-    return { centerX, centerY, radiusX: 0, radiusY: 0 };
+    return { centerX, centerY, radiusX: 0, radiusY: 0, shadowAzimuthRad: 0 };
   }
 
   // Crown center height
@@ -216,15 +216,22 @@ export function calculateTreeShadow(
   const shadowCenterX = centerX + shadowVector.dirX * shadowVector.length * centerRatio;
   const shadowCenterY = centerY + shadowVector.dirY * shadowVector.length * centerRatio;
 
-  // Shadow radius (elliptical projection)
+  // Shadow ellipse: semi-major axis aligned with the shadow direction (opposite
+  // to sun azimuth). radiusX is the along-shadow half-length; radiusY is the
+  // across-shadow half-width (equals crownRadius at any elevation). The caller
+  // should rotate the ellipse by shadowAzimuthRad so the long axis follows the
+  // cast shadow rather than always lying along screen-X.
   const elevationRad = solarPosition.elevation * Math.PI / 180;
   const radiusX = crownRadius + crownCenterZ / Math.tan(elevationRad) * 0.3;
   const radiusY = crownRadius;
+  // Shadow direction angle (radians from +X axis, screen-coordinate convention)
+  const shadowAzimuthRad = Math.atan2(shadowVector.dirY, shadowVector.dirX);
 
   return {
     centerX: shadowCenterX,
     centerY: shadowCenterY,
     radiusX,
     radiusY,
+    shadowAzimuthRad,
   };
 }

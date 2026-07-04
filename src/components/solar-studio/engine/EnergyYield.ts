@@ -107,6 +107,10 @@ export interface EnergyYieldInput {
 export interface EnergyYieldResult {
   annualKwh: number;
   monthlyKwh: number[];
+  /**
+   * @deprecated Use `annualKwh` — this field is an identical alias kept for
+   * backward compatibility. A future version will remove it.
+   */
   year1Generation: number;
   lifetimeGeneration: number;
   specificYield: number;       // kWh/kWp/year
