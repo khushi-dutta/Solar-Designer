@@ -13,8 +13,12 @@ export default function ProjectSetupWizard() {
     // Module & inverter are now chosen later (at Fill Face / when attaching an
     // inverter). We still seed category-appropriate defaults so those flows have
     // a sensible starting selection.
-    const defaultModule = MODULE_DATABASE.find(m => matchesProjectType(m, projectType)) || MODULE_DATABASE[0];
-    const defaultInverter = INVERTER_DATABASE.find(i => matchesProjectType(i, projectType)) || INVERTER_DATABASE[0];
+    const defaultModule = MODULE_DATABASE.find(m => matchesProjectType(m, projectType) && m.brand !== 'Generic') ||
+                          MODULE_DATABASE.find(m => matchesProjectType(m, projectType)) ||
+                          MODULE_DATABASE[0];
+    const defaultInverter = INVERTER_DATABASE.find(i => matchesProjectType(i, projectType) && i.brand !== 'Generic') ||
+                            INVERTER_DATABASE.find(i => matchesProjectType(i, projectType)) ||
+                            INVERTER_DATABASE[0];
     store.setProjectConfig({
       type: projectType,
       defaultModuleId: defaultModule.id,

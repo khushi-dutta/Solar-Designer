@@ -14,6 +14,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { jsPDF } from 'jspdf';
 import { svg2pdf } from 'svg2pdf.js';
 import { useDesignStore, MODULE_DATABASE, INVERTER_DATABASE, getEffectiveInverters } from '../store/designStore';
+import { sizeConductor } from '../../../utils/sld-calculator';
+
+const DC_STRING_RUN_M = 30;
+const DC_MAIN_RUN_M = 15;
+const AC_RUN_M = 20;
 import type { ModuleSpec, InverterSpec, DesignInverter } from '../store/types';
 import {
   toStringSources,
@@ -293,10 +298,47 @@ export default function SLDView() {
       const dcIsolatorA = standardBreaker(arrayDcCurrent * 1.25);
       const acBreakerA = standardBreaker(acDesignA);
 
-      // Cable sizing.
-      const dcStringCable = selectDcCable(stringIsc * 1.25);
-      const dcMainCable = selectDcCable(arrayDcCurrent * 1.25);
-      const acCable = selectAcCable(acNominalA, invSpec.phase || 'Single');
+      // Sized cables considering voltage drop.
+      const avgModulesPerString = totalStrings > 0 ? totalModules / totalStrings : 1;
+      const stringVmpp = modSpec.vmpp * avgModulesPerString;
+
+      const stringCableSized = sizeConductor(
+        stringImpp,
+        stringIsc * 1.25,
+        DC_STRING_RUN_M,
+        stringVmpp,
+        1.5,
+        2,
+        'copper'
+      );
+      const dcStringCable = `${stringCableSized.sizeMm2} SQMM (VD: ${stringCableSized.voltageDropPercent.toFixed(2)}% @ ${DC_STRING_RUN_M}m)`;
+
+      const mainCableSized = sizeConductor(
+        arrayDcCurrent,
+        stringIsc * totalStrings * 1.25,
+        DC_MAIN_RUN_M,
+        stringVmpp,
+        1.0,
+        2,
+        'copper'
+      );
+      const dcMainCable = `${mainCableSized.sizeMm2} SQMM (VD: ${mainCableSized.voltageDropPercent.toFixed(2)}% @ ${DC_MAIN_RUN_M}m)`;
+
+      const acCableType = acNominalA <= 60 ? 'copper' : 'aluminium';
+      const acCableSized = sizeConductor(
+        acNominalA,
+        acDesignA,
+        AC_RUN_M,
+        isThree ? 400 : 230,
+        1.0,
+        isThree ? Math.sqrt(3) : 2,
+        acCableType
+      );
+      const acCable = {
+        cores: isThree ? '4 CORE' : '3 CORE',
+        size: `${acCableSized.sizeMm2} SQMM (VD: ${acCableSized.voltageDropPercent.toFixed(2)}% @ ${AC_RUN_M}m)`,
+        material: acCableType === 'copper' ? 'CU' : 'AL ARMOURED'
+      };
 
       calcs.push({
         inv, invSpec, modSpec,
@@ -766,12 +808,14 @@ function ArrayGroupBlock({ calc, group, index, x, y }: {
 
       {/* rotated capacity label on the left flank */}
       <VTag x={-18} y={boxH / 2} size={15}
-        text={`${panels} PANELS - ${modSpec.brand.toUpperCase()} ${modSpec.wattage}W ${(modSpec.cellType || 'MONO').toUpperCase()}`} />
+        text={`${panels} PANELS - ${modSpec.brand.toUpperCase()} ${modSpec.model.toUpperCase()} ${modSpec.wattage}W ${(modSpec.cellType || 'MONO').toUpperCase()}`} />
 
       {groupLayout.strings.map((sl, i) => {
         const sy = sl.y;
         const stringNo = group.stringStart + i;
         const rowW = firstRowWidth(sl.size);
+        const stringObj = calc.inv.strings[group.stringStart - 1 + i];
+        const mpptIndex = stringObj ? stringObj.mpptIndex : 0;
         return (
           <g key={i}>
             <PanelString x={leftMargin} y={sy} count={sl.size} />
@@ -780,6 +824,9 @@ function ArrayGroupBlock({ calc, group, index, x, y }: {
             <text x={leftMargin + rowW + 30} y={sy + PANEL_H / 2 - 6} textAnchor="middle" fontSize="7" fill="#16a34a">STRING</text>
             <text x={leftMargin + rowW + 30} y={sy + PANEL_H / 2 + 8} textAnchor="middle" fontSize="12" fontWeight="bold" fill="#16a34a">
               {stringNo}
+            </text>
+            <text x={leftMargin + rowW + 30} y={sy + PANEL_H / 2 + 26} textAnchor="middle" fontSize="9.5" fontWeight="bold" fill="#475569">
+              MPPT {mpptIndex + 1}
             </text>
             {/* string +/− take-off to the left bus */}
             <Wire d={`M ${leftMargin} ${sy + PANEL_H - 6} H 30`} color="#dc2626" width={1.3} />
@@ -1068,9 +1115,14 @@ function MainDiagram({ data }: { data: SldData }) {
         href={dcdbPhoto} x={dcdbX} y={eqY} w={132} h={182}
         label={[`DCDB ${selectedCalc.totalStrings} IN ${selectedCalc.totalStrings} OUT`]}
       />
-      <text x={dcdbX + 66} y={eqY + 205} textAnchor="middle" fontSize="11" fontStyle="italic" fill="#334155">
-        {selectedCalc.stringFuseA}A gPV / SPD / {selectedCalc.dcMainA}A MCB
-      </text>
+      <g transform={`translate(${dcdbX}, ${eqY + 200})`}>
+        <text x="66" y="0" textAnchor="middle" fontSize="11.5" fontWeight="bold" fill="#1e3a8a">DCDB DETAILS</text>
+        <text x="66" y="16" textAnchor="middle" fontSize="10.5" fill="#334155">Enclosure: IP65 Outdoor, UV Resistant</text>
+        <text x="66" y="30" textAnchor="middle" fontSize="10.5" fill="#334155">Fuses: {selectedCalc.stringFuseA}A gPV, 1000V DC (IEC 60269-6)</text>
+        <text x="66" y="44" textAnchor="middle" fontSize="10.5" fill="#334155">MCB: {selectedCalc.dcMainA}A DC, 1000V, C-curve</text>
+        <text x="66" y="58" textAnchor="middle" fontSize="10.5" fill="#334155">SPD: Type II, 1000V DC, 15kA (IEC 61643-31)</text>
+        <text x="66" y="72" textAnchor="middle" fontSize="10.5" fill="#334155">Busbar: 1000V DC, {Math.max(125, selectedCalc.dcIsolatorA)}A Rating</text>
+      </g>
 
       {/* DCDB → inverter */}
       <Wire d={`M ${dcdbX + 132} ${eqY + 80} H ${invX}`} color="#dc2626" width={1.4} />
@@ -1105,9 +1157,14 @@ function MainDiagram({ data }: { data: SldData }) {
         href={acdbPhoto} x={acdbX} y={eqY + 10} w={118} h={138}
         label={[`ACDB ${isThree ? '3PH' : '1PH'}`]}
       />
-      <text x={acdbX + 59} y={eqY + 170} textAnchor="middle" fontSize="11" fontStyle="italic" fill="#334155">
-        {selectedCalc.acBreakerA}A {isThree ? '4P' : '2P'} MCB / SPD T-II / RCCB 300mA
-      </text>
+      <g transform={`translate(${acdbX}, ${eqY + 160})`}>
+        <text x="59" y="0" textAnchor="middle" fontSize="11.5" fontWeight="bold" fill="#1e3a8a">ACDB DETAILS</text>
+        <text x="59" y="16" textAnchor="middle" fontSize="10.5" fill="#334155">Enclosure: IP65 Wall-mount</text>
+        <text x="59" y="30" textAnchor="middle" fontSize="10.5" fill="#334155">MCB: {selectedCalc.acBreakerA}A {isThree ? '4P' : '2P'}, C-curve (IEC 60898)</text>
+        <text x="59" y="44" textAnchor="middle" fontSize="10.5" fill="#334155">SPD: Type II, {isThree ? '415V' : '240V'} AC, 15kA (IEC 61643-11)</text>
+        <text x="59" y="58" textAnchor="middle" fontSize="10.5" fill="#334155">RCCB: {selectedCalc.acBreakerA}A, 300mA, {isThree ? '4P' : '2P'} (IEC 61008)</text>
+        <text x="59" y="72" textAnchor="middle" fontSize="10.5" fill="#334155">Busbar: {isThree ? '415V' : '240V'} AC, {Math.max(63, selectedCalc.acBreakerA)}A Rating</text>
+      </g>
 
       {/* ── ACDB → SOLAR METER (armoured AC feeder) ────────────────────── */}
       {acColors.map((c, i) => (
@@ -1173,12 +1230,22 @@ function MainDiagram({ data }: { data: SldData }) {
       {/* ── EARTHING SYSTEM ────────────────────────────────────────────── */}
       {/* DC + AC earthing runs from DCDB / ACDB, routed above the bottom
           row of equipment, dropping into the earth pits at bottom-left. */}
-      <Wire d={`M ${dcdbX + 66} ${eqY + 215} V 1062 H ${laRequired ? 180 : 120} V 1385`}
+      <Wire d={`M ${dcdbX + 66} ${eqY + 276} V 1062 H ${laRequired ? 180 : 120} V 1385`}
         color="#16a34a" width={1.2} dash="9,5" />
       <Tag x={500} y={1056} text="EARTHING CABLE 6SQMM - DC" size={11} />
-      <Wire d={`M ${acdbX + 59} ${eqY + 180} V 1084 H ${laRequired ? 240 : 180} V 1385`}
+      <Wire d={`M ${acdbX + 59} ${eqY + 236} V 1070 H ${laRequired ? 240 : 180} V 1385`}
         color="#16a34a" width={1.2} dash="9,5" />
       <Tag x={500} y={1078} text="EARTHING CABLE 6SQMM - AC" size={11} />
+
+      {/* PV Array structure body earthing */}
+      <Wire d={`M ${a1x - 30} ${a1y + 40} V 1046 H ${laRequired ? 180 : 120}`}
+        color="#16a34a" width={1.2} dash="9,5" />
+      <Tag x={a1x - 85} y={a1y + 60} text="STRUCTURE EARTHING" size={9} color="#166534" />
+
+      {/* Inverter body earthing */}
+      <Wire d={`M ${invX + 100} ${eqY + 182} V 1054 H ${laRequired ? 240 : 180}`}
+        color="#16a34a" width={1.2} dash="9,5" />
+      <Tag x={invX + 130} y={eqY + 235} text="BODY EARTHING" size={9} color="#166534" />
 
       <EarthPits x={120} y={1415} laRequired={laRequired} />
     </g>
@@ -1189,6 +1256,8 @@ function EarthPits({ x, y, laRequired }: { x: number; y: number; laRequired: boo
   const labels = laRequired ? ['LA', 'DC', 'AC'] : ['DC', 'AC'];
   return (
     <g transform={`translate(${x}, ${y})`}>
+      {/* Pit interconnection wire: connects the centers of all earth pits */}
+      <path d={`M 0 0 H ${(labels.length - 1) * 60}`} fill="none" stroke="#16a34a" strokeWidth="1.4" strokeDasharray="3,3" />
       {labels.map((label, i) => (
         <g key={i} transform={`translate(${i * 60}, 0)`}>
           <use href="#sym-earthpit" />
@@ -1214,6 +1283,9 @@ const RX = 1968;              // left edge of strip
 function TitleStrip({ data, projectName }: { data: SldData; projectName: string }) {
   const { selectedCalc, systemKwp, totalModules, totalStrings, totalInverterKw } = data;
   const today = new Date().toLocaleDateString('en-GB');
+  const sheetNo = data.selectedIndex + 1;
+  const sheetTotal = data.calcs.length;
+  const pad = (n: number) => n.toString().padStart(2, '0');
 
   return (
     <g>
@@ -1314,7 +1386,7 @@ function TitleStrip({ data, projectName }: { data: SldData; projectName: string 
         ['PROJECT DC : AC RATIO', `${(systemKwp / totalInverterKw).toFixed(2)} : 1`],
         { heading: 'EQUIPMENT (THIS SHEET)' },
         ['PV MODULE CAPACITY', `${selectedCalc.modSpec.wattage}Wp ${(selectedCalc.modSpec.cellType || 'MONO').toUpperCase()}`],
-        ['PV MODULE MAKE', selectedCalc.modSpec.brand.toUpperCase()],
+        ['PV MODULE MAKE', `${selectedCalc.modSpec.brand.toUpperCase()} - ${selectedCalc.modSpec.model.toUpperCase()}`],
         ['PV MODULE DIMENSION', `${selectedCalc.modSpec.lengthMm} x ${selectedCalc.modSpec.widthMm} x 35 mm`],
         ['PV MOUNTING ORIENTATION', data.orientText],
         ['MODULE POST TILT ANGLE', data.tiltText],
@@ -1415,13 +1487,13 @@ function TitleStrip({ data, projectName }: { data: SldData; projectName: string 
               <text x={RX + 14} y={1556} fontSize="14" fontWeight="bold" fill="#111">SINGLE LINE DIAGRAM</text>
               <line x1={RX + 230} y1={1518} x2={RX + 230} y2={1572} stroke="#111" strokeWidth="0.6" />
               <text x={RX + 238} y={1538} fontSize="9" fill="#64748b">SCALE: <tspan fill="#111" fontWeight="bold">NTS</tspan></text>
-              <text x={RX + 238} y={1560} fontSize="9" fill="#64748b">SHEET: <tspan fill="#111" fontWeight="bold">01 OF 01</tspan></text>
+              <text x={RX + 238} y={1560} fontSize="9" fill="#64748b">SHEET: <tspan fill="#111" fontWeight="bold">{`${pad(sheetNo)} OF ${pad(sheetTotal)}`}</tspan></text>
               <line x1={RX} y1={1572} x2={2358} y2={1572} stroke="#111" strokeWidth="0.8" />
             </g>
             {/* DRG NO / date / rev block (1572 → frame bottom) */}
             <g>
               <text x={RX + 8} y={1596} fontSize="9" fontWeight="bold" fill="#64748b">DRG. NO:</text>
-              <text x={RX + 14} y={1622} fontSize="15" fontWeight="bold" fill="#111">SLD-01</text>
+              <text x={RX + 14} y={1622} fontSize="15" fontWeight="bold" fill="#111">SLD-{pad(sheetNo)}</text>
               <line x1={RX + 230} y1={1572} x2={RX + 230} y2={1662} stroke="#111" strokeWidth="0.6" />
               <text x={RX + 238} y={1600} fontSize="9" fill="#64748b">DATE: <tspan fill="#111" fontWeight="bold">{today}</tspan></text>
               <text x={RX + 238} y={1626} fontSize="9" fill="#64748b">REV: <tspan fill="#111" fontWeight="bold">00</tspan></text>

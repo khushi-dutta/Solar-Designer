@@ -168,7 +168,8 @@ export function getBestInverterForSystem(systemKw: number, projectType?: string)
     };
   }
   if (systemKw <= 0) {
-    const def = INVERTER_DATABASE.find(i => matchesProjectType(i, projectType as any));
+    const def = INVERTER_DATABASE.find(i => matchesProjectType(i, projectType as any) && i.brand !== 'Generic') ||
+                INVERTER_DATABASE.find(i => matchesProjectType(i, projectType as any));
     return def || INVERTER_DATABASE[0];
   }
   let candidates = INVERTER_DATABASE.filter(i => matchesProjectType(i, projectType as any));
@@ -176,7 +177,15 @@ export function getBestInverterForSystem(systemKw: number, projectType?: string)
 
   const targetUnitKw = systemKw < 15 ? systemKw : (systemKw < 200 ? Math.min(100, Math.max(20, systemKw / 2)) : Math.min(500, Math.max(100, systemKw / 3)));
   
-  const sorted = [...candidates].sort((a, b) => Math.abs(a.capacityKw - targetUnitKw) - Math.abs(b.capacityKw - targetUnitKw));
+  const sorted = [...candidates].sort((a, b) => {
+    const diffA = Math.abs(a.capacityKw - targetUnitKw);
+    const diffB = Math.abs(b.capacityKw - targetUnitKw);
+    if (Math.abs(diffA - diffB) < 0.01) {
+      if (a.brand === 'Generic' && b.brand !== 'Generic') return 1;
+      if (a.brand !== 'Generic' && b.brand === 'Generic') return -1;
+    }
+    return diffA - diffB;
+  });
   return sorted[0] || INVERTER_DATABASE[0];
 }
 
@@ -1184,9 +1193,9 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
                  }
               }
 
-              const vocWinter = spec.voc * (1 + spec.tempCoeffVoc * (-5 - 25));
+              const vocWinter = spec.voc * (1 + spec.tempCoeffVoc * (-10 - 25));
 
-              if (winterVocTotal + vocWinter > invSpec.maxInputVoltage) break;
+              if (winterVocTotal + vocWinter > invSpec.maxInputVoltage * 0.95) break;
               // Keep STC string Vmpp inside the MPPT tracking window when known.
               if (invSpec.maxMpptVoltage && vmppTotal + spec.vmpp > invSpec.maxMpptVoltage) break;
               if (stringSize >= maxStr) break;

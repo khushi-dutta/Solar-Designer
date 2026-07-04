@@ -35,7 +35,7 @@ function nextStandardBreaker(target: number): number {
  * @param targetDropPercent Allowable voltage drop (%)
  * @param k                 2 for DC / 1-phase loop, √3 for 3-phase
  */
-function sizeConductor(
+export function sizeConductor(
   operatingCurrentA: number,
   designCurrentA: number,
   lengthM: number,
