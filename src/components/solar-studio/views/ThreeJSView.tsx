@@ -2356,7 +2356,7 @@ function ProceduralMotorbike3D() {
 
 function GLTFMotorbikeModel() {
   const { scene } = useGLTF('/motocycle/motor.glb');
-  const cloned = useMemo(() => {
+  const { cloned, xOffset, yOffset, zOffset } = useMemo(() => {
     const s = scene.clone();
     s.traverse((node: any) => {
       if (node.isMesh) {
@@ -2364,9 +2364,40 @@ function GLTFMotorbikeModel() {
         node.receiveShadow = true;
       }
     });
-    return s;
+    
+    // Rotate bike to face forward
+    s.rotation.set(0, Math.PI / 2, 0);
+    s.updateMatrixWorld(true);
+    
+    // Measure native dimensions of model
+    const rawBox = new THREE.Box3().setFromObject(s);
+    const rawSize = rawBox.getSize(new THREE.Vector3());
+    const maxDim = Math.max(rawSize.x, rawSize.z);
+    
+    // Scale motorbike so its length is exactly 2.0 meters (standard realistic motorcycle length)
+    const targetLength = 2.0;
+    const scaleFactor = (maxDim > 0.01) ? (targetLength / maxDim) : 0.35;
+    s.scale.set(scaleFactor, scaleFactor, scaleFactor);
+    s.updateMatrixWorld(true);
+    
+    // Recompute bounding box after scale & rotation to find exact floor level (minY) and center
+    const box = new THREE.Box3().setFromObject(s);
+    const center = box.getCenter(new THREE.Vector3());
+    const minY = box.min.y !== Infinity ? box.min.y : 0;
+    
+    return { 
+      cloned: s, 
+      xOffset: -center.x, 
+      yOffset: -minY, 
+      zOffset: -center.z 
+    };
   }, [scene]);
-  return <primitive object={cloned} scale={[1.1, 1.1, 1.1]} position={[0, 0, 0]} rotation={[0, Math.PI / 2, 0]} />;
+
+  return (
+    <group position={[xOffset, yOffset, zOffset]}>
+      <primitive object={cloned} />
+    </group>
+  );
 }
 
 function Motorbike3D() {
