@@ -2687,7 +2687,15 @@ function Obstruction3D({ obs, pxPerMeter, store }: { obs: any; pxPerMeter: numbe
   if (obs.type === 'dish' && obs.center) return <Dish3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} />;
   if (obs.type === 'chimney' && obs.center) return <Chimney3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} />;
   if (obs.type === 'windmill' && obs.center) return <Windmill3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} />;
+  if (obs.type === 'light' && obs.center) return <StreetLight3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} store={store} />;
   if (obs.type === 'building' && obs.vertices && obs.vertices.length >= 3) return <GenericExtrusion3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} color="#d1d5db" roughness={0.9} />;
+  if (obs.type === 'road' && obs.vertices && obs.vertices.length >= 3) return <Road3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} />;
+  if (obs.type === 'door' && obs.vertices && obs.vertices.length >= 3) return <Door3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} />;
+  if (obs.type === 'gate' && obs.vertices && obs.vertices.length >= 3) {
+    if (obs.gateType === 'panel_door') return <Door3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} />;
+    return <Gate3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} />;
+  }
+  if (obs.type === 'window' && obs.vertices && obs.vertices.length >= 3) return <Window3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} />;
   if (obs.type === 'elevated' && obs.vertices && obs.vertices.length >= 3) return <GenericExtrusion3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} color="#9ca3af" metalness={0.4} roughness={0.6} />;
   if (obs.type === 'other' && obs.vertices && obs.vertices.length >= 3) return <GenericExtrusion3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} color="#9ca3af" roughness={0.7} />;
   if (obs.type === 'solar_wh' && obs.vertices && obs.vertices.length >= 3) return <SolarWH3D obs={obs} roofHeight={roofHeight} pxPerMeter={pxPerMeter} />;
@@ -2949,6 +2957,280 @@ function Windmill3D({ obs, roofHeight, pxPerMeter }: { obs: any; roofHeight: num
   );
 }
 
+function StreetLight3D({ obs, roofHeight, pxPerMeter, store }: { obs: any; roofHeight: number; pxPerMeter: number; store?: any }) {
+  if (!obs.center) return null;
+  const cx = obs.center.x / pxPerMeter;
+  const cy = obs.center.y / pxPerMeter;
+  const h = obs.height || 4.5;
+  const rad = -(obs.azimuth || 0) * (Math.PI / 180);
+  const type = obs.lightType || 'solar_led';
+
+  // Determine if it should glow (Night simulation OR when sun sim is off)
+  const sim = store?.sunSimulation;
+  const sunElev = sim?.enabled ? (sim.sunElevation ?? 45) : 45;
+  const isNight = sunElev < 15;
+  const isGlowing = obs.lightOn !== false && (!sim?.enabled || isNight);
+
+  // Curve for Modern Curved Arm street light gooseneck
+  const curvedArm = useMemo(() => {
+    return new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, h - 1.2, 0),
+      new THREE.Vector3(0, h - 0.4, 0.2),
+      new THREE.Vector3(0, h + 0.1, 0.6),
+      new THREE.Vector3(0, h + 0.15, 1.1),
+      new THREE.Vector3(0, h + 0.05, 1.5),
+    ]);
+  }, [h]);
+
+  return (
+    <group position={[cx, roofHeight, cy]} rotation={[0, rad, 0]}>
+      {/* ─── Type 1: Classic Victorian Lamp Post ─── */}
+      {type === 'classic' && (
+        <group>
+          {/* Ornate Stepped Pedestal Base */}
+          <mesh position={[0, 0.2, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.22, 0.26, 0.4, 16]} />
+            <meshStandardMaterial color="#18181b" roughness={0.7} metalness={0.5} />
+          </mesh>
+          <mesh position={[0, 0.65, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.12, 0.20, 0.5, 16]} />
+            <meshStandardMaterial color="#18181b" roughness={0.7} metalness={0.5} />
+          </mesh>
+          <mesh position={[0, 0.95, 0]} castShadow receiveShadow>
+            <sphereGeometry args={[0.15, 16, 16]} />
+            <meshStandardMaterial color="#18181b" roughness={0.7} metalness={0.5} />
+          </mesh>
+
+          {/* Fluted Cast Iron Pole Shaft */}
+          <mesh position={[0, 1.0 + (h - 1.8) / 2, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.05, 0.08, h - 1.8, 16]} />
+            <meshStandardMaterial color="#18181b" roughness={0.7} metalness={0.5} />
+          </mesh>
+
+          {/* Collar & Lantern Support Brackets */}
+          <mesh position={[0, h - 0.8, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.12, 0.08, 0.15, 16]} />
+            <meshStandardMaterial color="#18181b" roughness={0.7} metalness={0.5} />
+          </mesh>
+          {[0, 1, 2, 3].map(i => (
+            <mesh key={i} position={[Math.cos(i * Math.PI / 2) * 0.08, h - 0.65, Math.sin(i * Math.PI / 2) * 0.08]} rotation={[0, -i * Math.PI / 2, Math.PI / 8]} castShadow>
+              <cylinderGeometry args={[0.015, 0.015, 0.3, 8]} />
+              <meshStandardMaterial color="#18181b" metalness={0.5} />
+            </mesh>
+          ))}
+
+          {/* 4-Sided Lantern Cage */}
+          <mesh position={[0, h - 0.45, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.26, 0.14, 0.6, 4]} />
+            <meshStandardMaterial color="#18181b" wireframe wireframeLinewidth={3} roughness={0.7} metalness={0.5} />
+          </mesh>
+          {/* Inner Glowing Glass Panels */}
+          <mesh position={[0, h - 0.45, 0]}>
+            <cylinderGeometry args={[0.24, 0.13, 0.56, 4]} />
+            <meshStandardMaterial 
+              color={isGlowing ? "#fef08a" : "#fef9c3"} 
+              emissive={isGlowing ? "#facc15" : "#000000"} 
+              emissiveIntensity={isGlowing ? 3.5 : 0.2} 
+              transparent opacity={0.85} roughness={0.2} 
+            />
+          </mesh>
+
+          {/* Real Light Source at Night (No fake geometric cones!) */}
+          {isGlowing && (
+            <pointLight position={[0, h - 0.45, 0]} color="#fde047" intensity={8} distance={20} decay={2} castShadow />
+          )}
+
+          {/* Victorian Lantern Roof & Finial Spike */}
+          <mesh position={[0, h - 0.08, 0]} rotation={[0, Math.PI / 4, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.06, 0.30, 0.22, 4]} />
+            <meshStandardMaterial color="#18181b" roughness={0.7} metalness={0.5} />
+          </mesh>
+          <mesh position={[0, h + 0.08, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.02, 0.06, 0.12, 8]} />
+            <meshStandardMaterial color="#18181b" roughness={0.7} metalness={0.5} />
+          </mesh>
+          <mesh position={[0, h + 0.16, 0]} castShadow receiveShadow>
+            <sphereGeometry args={[0.04, 12, 12]} />
+            <meshStandardMaterial color="#18181b" roughness={0.7} metalness={0.5} />
+          </mesh>
+        </group>
+      )}
+
+      {/* ─── Type 2: LED Solar Street Light (Matching Reference Image Exact Geometry & Dark Finish) ─── */}
+      {type === 'solar_led' && (
+        <group>
+          {/* Thicker Base Sleeve Cover - Dark Charcoal */}
+          <mesh position={[0, 0.45, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.11, 0.12, 0.9, 16]} />
+            <meshStandardMaterial color="#18181b" roughness={0.6} metalness={0.4} />
+          </mesh>
+          <mesh position={[0, 0.92, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.065, 0.11, 0.06, 16]} />
+            <meshStandardMaterial color="#18181b" roughness={0.6} metalness={0.4} />
+          </mesh>
+
+          {/* Main Tall Pole Shaft - Dark Slate / Charcoal */}
+          <mesh position={[0, 0.95 + (h - 1.2) / 2, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.065, 0.065, h - 1.2, 16]} />
+            <meshStandardMaterial color="#1e293b" roughness={0.5} metalness={0.4} />
+          </mesh>
+
+          {/* Top Mounting Collar / Neck - Dark Metal */}
+          <mesh position={[0, h - 0.18, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.075, 0.07, 0.14, 16]} />
+            <meshStandardMaterial color="#334155" roughness={0.4} metalness={0.5} />
+          </mesh>
+
+          {/* Sculptural Aerodynamic LED Housing Head - Matte Dark Grey/Black */}
+          <group position={[0, h - 0.06, 0]}>
+            {/* Bulbous Rear Body (above pole) */}
+            <mesh position={[0, 0, -0.05]} scale={[1, 0.7, 1.3]} castShadow receiveShadow>
+              <sphereGeometry args={[0.18, 24, 24]} />
+              <meshStandardMaterial color="#1f2937" roughness={0.3} metalness={0.4} />
+            </mesh>
+            {/* Side Ventilation Slits / Gills */}
+            <mesh position={[0.17, 0.02, -0.05]}>
+              <boxGeometry args={[0.02, 0.015, 0.12]} />
+              <meshStandardMaterial color="#0f172a" roughness={0.5} />
+            </mesh>
+            <mesh position={[-0.17, 0.02, -0.05]}>
+              <boxGeometry args={[0.02, 0.015, 0.12]} />
+              <meshStandardMaterial color="#0f172a" roughness={0.5} />
+            </mesh>
+            <mesh position={[0.17, -0.02, -0.05]}>
+              <boxGeometry args={[0.02, 0.015, 0.12]} />
+              <meshStandardMaterial color="#0f172a" roughness={0.5} />
+            </mesh>
+            <mesh position={[-0.17, -0.02, -0.05]}>
+              <boxGeometry args={[0.02, 0.015, 0.12]} />
+              <meshStandardMaterial color="#0f172a" roughness={0.5} />
+            </mesh>
+
+            {/* Forward Tapering Beak / Arm */}
+            <mesh position={[0, 0.01, 0.32]} rotation={[Math.PI / 24, 0, 0]} castShadow receiveShadow>
+              <boxGeometry args={[0.26, 0.09, 0.48]} />
+              <meshStandardMaterial color="#1f2937" roughness={0.3} metalness={0.4} />
+            </mesh>
+            {/* Sleek Rounded Front Tip */}
+            <mesh position={[0, 0.02, 0.56]} scale={[1, 0.5, 1]} castShadow receiveShadow>
+              <cylinderGeometry args={[0.13, 0.13, 0.08, 16]} />
+              <meshStandardMaterial color="#1f2937" roughness={0.3} metalness={0.4} />
+            </mesh>
+
+            {/* Underside High-Power LED Matrix Luminaire Panel */}
+            <mesh position={[0, -0.038, 0.34]} rotation={[Math.PI / 24, 0, 0]}>
+              <boxGeometry args={[0.20, 0.015, 0.38]} />
+              <meshStandardMaterial 
+                color={isGlowing ? "#fef08a" : "#334155"} 
+                emissive={isGlowing ? "#ffffff" : "#000000"} 
+                emissiveIntensity={isGlowing ? 2.5 : 0} 
+                roughness={0.1} 
+              />
+            </mesh>
+            {/* LED Matrix Grid Cells */}
+            {[-0.05, 0.05].map((dx, idx) => (
+              [-0.1, 0, 0.1].map((dz, jdx) => (
+                <mesh key={`${idx}-${jdx}`} position={[dx, -0.045, 0.34 + dz]} rotation={[Math.PI / 24, 0, 0]}>
+                  <boxGeometry args={[0.07, 0.008, 0.09]} />
+                  <meshStandardMaterial 
+                    color={isGlowing ? "#fef08a" : "#475569"} 
+                    emissive={isGlowing ? "#facc15" : "#000000"} 
+                    emissiveIntensity={isGlowing ? 4.0 : 0} 
+                  />
+                </mesh>
+              ))
+            ))}
+          </group>
+
+          {/* Real Light Source at Night (No fake geometric cones!) */}
+          {isGlowing && (
+            <pointLight position={[0, h - 0.1, 0.35]} color="#fef08a" intensity={10} distance={22} decay={2} castShadow />
+          )}
+
+          {/* Upward-Tilted Photovoltaic Solar Panel Array */}
+          <group position={[0, h + 0.22, 0.1]} rotation={[-Math.PI / 7, 0, 0]}>
+            {/* Panel Frame - Dark Anodized Aluminum */}
+            <mesh castShadow receiveShadow>
+              <boxGeometry args={[0.70, 0.025, 0.95]} />
+              <meshStandardMaterial color="#334155" metalness={0.6} roughness={0.3} />
+            </mesh>
+            {/* Dark Slate / Navy Crystalline Solar Cells Surface */}
+            <mesh position={[0, 0.014, 0]}>
+              <boxGeometry args={[0.66, 0.005, 0.91]} />
+              <meshStandardMaterial color="#0f172a" roughness={0.2} metalness={0.4} />
+            </mesh>
+            {/* Subtle Dark Grid Lines on PV Panel */}
+            <mesh position={[0, 0.017, 0]}>
+              <boxGeometry args={[0.008, 0.002, 0.91]} />
+              <meshStandardMaterial color="#475569" metalness={0.8} />
+            </mesh>
+            <mesh position={[0, 0.017, 0]}>
+              <boxGeometry args={[0.66, 0.002, 0.008]} />
+              <meshStandardMaterial color="#475569" metalness={0.8} />
+            </mesh>
+          </group>
+          {/* Sturdy Aluminum Mounting Bracket under Solar Panel (Shortened and lowered to NEVER poke through PV panel!) */}
+          <mesh position={[0, h + 0.09, 0.04]} rotation={[-Math.PI / 14, 0, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.035, 0.05, 0.10, 16]} />
+            <meshStandardMaterial color="#334155" metalness={0.6} roughness={0.4} />
+          </mesh>
+        </group>
+      )}
+
+      {/* ─── Type 3: Modern Curved Arm Street Light (Dark Gunmetal Finish) ─── */}
+      {type === 'modern_curved' && (
+        <group>
+          {/* Stepped Gunmetal Base Shaft */}
+          <mesh position={[0, 1.0, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.11, 0.13, 2.0, 16]} />
+            <meshStandardMaterial color="#1e293b" roughness={0.4} metalness={0.6} />
+          </mesh>
+          <mesh position={[0, 2.05, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.07, 0.11, 0.1, 16]} />
+            <meshStandardMaterial color="#1e293b" roughness={0.4} metalness={0.6} />
+          </mesh>
+
+          {/* Upper Metallic Pole Shaft */}
+          <mesh position={[0, 2.1 + (h - 3.3) / 2, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.06, 0.07, h - 3.3, 16]} />
+            <meshStandardMaterial color="#334155" roughness={0.4} metalness={0.6} />
+          </mesh>
+
+          {/* Sweeping Gooseneck Curved Arm */}
+          <mesh castShadow receiveShadow>
+            <tubeGeometry args={[curvedArm, 24, 0.045, 12, false]} />
+            <meshStandardMaterial color="#334155" roughness={0.4} metalness={0.6} />
+          </mesh>
+
+          {/* Circular Downward LED Luminaire Head */}
+          <group position={[0, h + 0.05, 1.5]}>
+            {/* Outer Circular Disk Casing - Dark Charcoal */}
+            <mesh castShadow receiveShadow>
+              <cylinderGeometry args={[0.22, 0.22, 0.06, 24]} />
+              <meshStandardMaterial color="#1f2937" roughness={0.3} metalness={0.6} />
+            </mesh>
+            {/* Underside Glowing Circular Lens */}
+            <mesh position={[0, -0.031, 0]}>
+              <cylinderGeometry args={[0.18, 0.18, 0.01, 24]} />
+              <meshStandardMaterial 
+                color={isGlowing ? "#fef08a" : "#334155"} 
+                emissive={isGlowing ? "#ffffff" : "#000000"} 
+                emissiveIntensity={isGlowing ? 3.5 : 0} 
+                roughness={0.1} 
+              />
+            </mesh>
+          </group>
+
+          {/* Real Light Source at Night (No fake geometric cones!) */}
+          {isGlowing && (
+            <pointLight position={[0, h + 0.01, 1.5]} color="#fef08a" intensity={10} distance={22} decay={2} castShadow />
+          )}
+        </group>
+      )}
+    </group>
+  );
+}
+
 function GenericExtrusion3D({ obs, roofHeight, pxPerMeter, color, metalness = 0, roughness = 0.8 }: { obs: any; roofHeight: number; pxPerMeter: number, color: string, metalness?: number, roughness?: number }) {
   if (!obs.vertices) return null;
   const h = obs.height || 0.6;
@@ -2973,6 +3255,484 @@ function GenericExtrusion3D({ obs, roofHeight, pxPerMeter, color, metalness = 0,
         <extrudeGeometry args={[shape, { depth: h, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 2 }]} />
         <meshStandardMaterial color={color} metalness={metalness} roughness={roughness} />
       </mesh>
+    </group>
+  );
+}
+
+function Window3D({ obs, roofHeight, pxPerMeter }: { obs: any; roofHeight: number; pxPerMeter: number }) {
+  if (!obs.vertices || obs.vertices.length < 3) return null;
+  
+  const pts = obs.vertices.map((v: any) => ({ x: v.x / pxPerMeter, y: v.y / pxPerMeter }));
+  const centerX = pts.reduce((sum: number, p: any) => sum + p.x, 0) / pts.length;
+  const centerY = pts.reduce((sum: number, p: any) => sum + p.y, 0) / pts.length;
+  
+  let w = obs.width;
+  let l = obs.length;
+  if (!w || !l) {
+    const minX = Math.min(...pts.map((p: any) => p.x));
+    const maxX = Math.max(...pts.map((p: any) => p.x));
+    const minY = Math.min(...pts.map((p: any) => p.y));
+    const maxY = Math.max(...pts.map((p: any) => p.y));
+    w = maxX - minX;
+    l = maxY - minY;
+  }
+  
+  let winW = w;
+  let winT = l;
+  let extraRot = 0;
+  if (winT > winW) {
+    const temp = winW;
+    winW = winT;
+    winT = temp;
+    extraRot = Math.PI / 2;
+  }
+  winT = Math.min(winT, 0.15);
+  
+  const h = obs.height || 1.2;
+  const elev = obs.elevation !== undefined ? obs.elevation : 1.0;
+  const rad = -(obs.azimuth || 0) * Math.PI / 180 + extraRot;
+  
+  const frameW = Math.min(0.06, winW * 0.08);
+  const frameD = winT + 0.02;
+  const sillH = 0.04;
+  
+  // Dynamically scale mullions and sashes based on width (approx 0.7m per sash)
+  const mullionW = 0.04;
+  const sashCount = Math.max(1, Math.round(winW / 0.7));
+  const totalClearW = winW - frameW * 2;
+  const totalMullionsW = (sashCount - 1) * mullionW;
+  const sashW = (totalClearW - totalMullionsW) / sashCount;
+  const sashH = h - frameW * 2;
+  const innerW = Math.min(0.04, sashW * 0.15);
+  const leftEdge = -winW / 2 + frameW;
+
+  return (
+    <group position={[centerX, roofHeight + elev, centerY]} rotation={[0, rad, 0]}>
+      {/* Outer Window Frame - Left */}
+      <mesh position={[-winW / 2 + frameW / 2, h / 2, 0]} receiveShadow castShadow>
+        <boxGeometry args={[frameW, h, frameD]} />
+        <meshStandardMaterial color="#f8fafc" roughness={0.3} />
+      </mesh>
+      {/* Outer Window Frame - Right */}
+      <mesh position={[winW / 2 - frameW / 2, h / 2, 0]} receiveShadow castShadow>
+        <boxGeometry args={[frameW, h, frameD]} />
+        <meshStandardMaterial color="#f8fafc" roughness={0.3} />
+      </mesh>
+      {/* Outer Window Frame - Top */}
+      <mesh position={[0, h - frameW / 2, 0]} receiveShadow castShadow>
+        <boxGeometry args={[winW, frameW, frameD]} />
+        <meshStandardMaterial color="#f8fafc" roughness={0.3} />
+      </mesh>
+      {/* Outer Window Frame - Bottom */}
+      <mesh position={[0, frameW / 2, 0]} receiveShadow castShadow>
+        <boxGeometry args={[winW, frameW, frameD]} />
+        <meshStandardMaterial color="#f8fafc" roughness={0.3} />
+      </mesh>
+
+      {/* Protruding Bottom Sill Ledge */}
+      <mesh position={[0, -sillH / 2, 0]} receiveShadow castShadow>
+        <boxGeometry args={[winW + 0.1, sillH, frameD + 0.06]} />
+        <meshStandardMaterial color="#f1f5f9" roughness={0.4} />
+      </mesh>
+
+      {/* Dynamic Center Vertical Mullions */}
+      {Array.from({ length: sashCount - 1 }).map((_, idx) => {
+        const mullionX = leftEdge + (idx + 1) * sashW + idx * mullionW + mullionW / 2;
+        return (
+          <mesh key={`mullion-${idx}`} position={[mullionX, h / 2, 0]} receiveShadow castShadow>
+            <boxGeometry args={[mullionW, sashH, winT]} />
+            <meshStandardMaterial color="#f8fafc" roughness={0.3} />
+          </mesh>
+        );
+      })}
+
+      {/* Dynamic Casement Sashes & Lil Blue Glassy Glass */}
+      {Array.from({ length: sashCount }).map((_, idx) => {
+        const sashX = leftEdge + idx * (sashW + mullionW) + sashW / 2;
+        const hasHandle = sashCount > 1 && idx % 2 === 1;
+        return (
+          <group key={`sash-${idx}`} position={[sashX, h / 2, 0]}>
+            {/* Inner sash frame border */}
+            <mesh position={[-sashW / 2 + innerW / 2, 0, 0]}>
+              <boxGeometry args={[innerW, sashH, winT * 0.8]} />
+              <meshStandardMaterial color="#f8fafc" roughness={0.3} />
+            </mesh>
+            <mesh position={[sashW / 2 - innerW / 2, 0, 0]}>
+              <boxGeometry args={[innerW, sashH, winT * 0.8]} />
+              <meshStandardMaterial color="#f8fafc" roughness={0.3} />
+            </mesh>
+            <mesh position={[0, sashH / 2 - innerW / 2, 0]}>
+              <boxGeometry args={[sashW - innerW * 2, innerW, winT * 0.8]} />
+              <meshStandardMaterial color="#f8fafc" roughness={0.3} />
+            </mesh>
+            <mesh position={[0, -sashH / 2 + innerW / 2, 0]}>
+              <boxGeometry args={[sashW - innerW * 2, innerW, winT * 0.8]} />
+              <meshStandardMaterial color="#f8fafc" roughness={0.3} />
+            </mesh>
+            {/* Lil blue glassy glass pane */}
+            <mesh position={[0, 0, 0]}>
+              <boxGeometry args={[Math.max(0.01, sashW - innerW * 2), Math.max(0.01, sashH - innerW * 2), 0.012]} />
+              <meshPhysicalMaterial color="#38bdf8" transparent={true} opacity={0.5} roughness={0.05} metalness={0.1} transmission={0.6} ior={1.5} />
+            </mesh>
+            {/* White/Silver Handle on right sash inner edge */}
+            {hasHandle && (
+              <mesh position={[-sashW / 2 + innerW + 0.01, -0.05, winT / 2 + 0.015]} receiveShadow>
+                <boxGeometry args={[0.018, Math.min(0.12, sashH * 0.2), 0.03]} />
+                <meshStandardMaterial color="#e2e8f0" metalness={0.3} roughness={0.2} />
+              </mesh>
+            )}
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
+function Door3D({ obs, roofHeight, pxPerMeter }: { obs: any; roofHeight: number; pxPerMeter: number }) {
+  if (!obs.vertices || obs.vertices.length < 3) return null;
+  
+  const pts = obs.vertices.map((v: any) => ({ x: v.x / pxPerMeter, y: v.y / pxPerMeter }));
+  const centerX = pts.reduce((sum: number, p: any) => sum + p.x, 0) / pts.length;
+  const centerY = pts.reduce((sum: number, p: any) => sum + p.y, 0) / pts.length;
+  
+  let w = obs.width;
+  let l = obs.length;
+  if (!w || !l) {
+    const minX = Math.min(...pts.map((p: any) => p.x));
+    const maxX = Math.max(...pts.map((p: any) => p.x));
+    const minY = Math.min(...pts.map((p: any) => p.y));
+    const maxY = Math.max(...pts.map((p: any) => p.y));
+    w = maxX - minX;
+    l = maxY - minY;
+  }
+  
+  let doorW = w;
+  let doorT = l;
+  let extraRot = 0;
+  if (doorT > doorW) {
+    const temp = doorW;
+    doorW = doorT;
+    doorT = temp;
+    extraRot = Math.PI / 2;
+  }
+  doorT = Math.min(doorT, 0.15);
+  
+  const h = obs.height || 2.1;
+  const rad = -(obs.azimuth || 0) * Math.PI / 180 + extraRot;
+  const elev = obs.elevation || 0;
+  
+  const frameW = Math.min(0.07, doorW * 0.08);
+  const frameD = doorT + 0.03;
+  const panelW = doorW - frameW * 2;
+  
+  const upPanelH = h * 0.46;
+  const upPanelY = h * 0.68;
+  const lowPanelH = h * 0.28;
+  const lowPanelY = h * 0.22;
+  const moldW = panelW * 0.68;
+  const moldT = doorT + 0.015;
+  
+  const handleX = -panelW / 2 + 0.12;
+  const handleY = h * 0.48;
+
+  return (
+    <group position={[centerX, roofHeight + elev, centerY]} rotation={[0, rad, 0]}>
+      {/* Outer Frame - Left Casing */}
+      <mesh position={[-doorW / 2 + frameW / 2, h / 2, 0]} receiveShadow castShadow>
+        <boxGeometry args={[frameW, h, frameD]} />
+        <meshStandardMaterial color="#374151" roughness={0.7} />
+      </mesh>
+      {/* Outer Frame - Right Casing */}
+      <mesh position={[doorW / 2 - frameW / 2, h / 2, 0]} receiveShadow castShadow>
+        <boxGeometry args={[frameW, h, frameD]} />
+        <meshStandardMaterial color="#374151" roughness={0.7} />
+      </mesh>
+      {/* Outer Frame - Top Header Casing */}
+      <mesh position={[0, h - frameW / 2, 0]} receiveShadow castShadow>
+        <boxGeometry args={[doorW, frameW, frameD]} />
+        <meshStandardMaterial color="#374151" roughness={0.7} />
+      </mesh>
+
+      {/* Main Door Slab */}
+      <mesh position={[0, (h - frameW) / 2, 0]} receiveShadow castShadow>
+        <boxGeometry args={[panelW, h - frameW, doorT]} />
+        <meshStandardMaterial color="#4b5563" roughness={0.6} />
+      </mesh>
+
+      {/* Upper Molded Relief Panel */}
+      <mesh position={[0, upPanelY, 0]} receiveShadow castShadow>
+        <boxGeometry args={[moldW, upPanelH, moldT]} />
+        <meshStandardMaterial color="#3f434d" roughness={0.5} />
+      </mesh>
+      <mesh position={[0, upPanelY, 0]} receiveShadow castShadow>
+        <boxGeometry args={[moldW * 0.85, upPanelH * 0.88, moldT + 0.008]} />
+        <meshStandardMaterial color="#4b5563" roughness={0.5} />
+      </mesh>
+
+      {/* Lower Molded Relief Panel */}
+      <mesh position={[0, lowPanelY, 0]} receiveShadow castShadow>
+        <boxGeometry args={[moldW, lowPanelH, moldT]} />
+        <meshStandardMaterial color="#3f434d" roughness={0.5} />
+      </mesh>
+      <mesh position={[0, lowPanelY, 0]} receiveShadow castShadow>
+        <boxGeometry args={[moldW * 0.85, lowPanelH * 0.82, moldT + 0.008]} />
+        <meshStandardMaterial color="#4b5563" roughness={0.5} />
+      </mesh>
+
+      {/* Metallic Chrome Handle & Rosette (Front Face) */}
+      <group position={[handleX, handleY, doorT / 2 + 0.01]}>
+        <mesh rotation={[Math.PI / 2, 0, 0]} receiveShadow castShadow>
+          <cylinderGeometry args={[0.028, 0.028, 0.01, 16]} />
+          <meshStandardMaterial color="#e5e7eb" metalness={0.9} roughness={0.1} />
+        </mesh>
+        <mesh position={[0.05, 0, 0.018]} receiveShadow castShadow>
+          <boxGeometry args={[0.11, 0.016, 0.022]} />
+          <meshStandardMaterial color="#f3f4f6" metalness={0.95} roughness={0.05} />
+        </mesh>
+        <mesh position={[0, -0.06, 0]} rotation={[Math.PI / 2, 0, 0]} receiveShadow>
+          <cylinderGeometry args={[0.018, 0.018, 0.008, 16]} />
+          <meshStandardMaterial color="#d1d5db" metalness={0.8} roughness={0.2} />
+        </mesh>
+      </group>
+
+      {/* Metallic Chrome Handle (Back Face) */}
+      <group position={[handleX, handleY, -doorT / 2 - 0.01]} rotation={[0, Math.PI, 0]}>
+        <mesh rotation={[Math.PI / 2, 0, 0]} receiveShadow castShadow>
+          <cylinderGeometry args={[0.028, 0.028, 0.01, 16]} />
+          <meshStandardMaterial color="#e5e7eb" metalness={0.9} roughness={0.1} />
+        </mesh>
+        <mesh position={[0.05, 0, 0.018]} receiveShadow castShadow>
+          <boxGeometry args={[0.11, 0.016, 0.022]} />
+          <meshStandardMaterial color="#f3f4f6" metalness={0.95} roughness={0.05} />
+        </mesh>
+      </group>
+
+      {/* Silver Hinges */}
+      <mesh position={[panelW / 2 - 0.01, h * 0.85, doorT / 2 + 0.002]}>
+        <boxGeometry args={[0.02, 0.08, 0.004]} />
+        <meshStandardMaterial color="#d1d5db" metalness={0.8} roughness={0.3} />
+      </mesh>
+      <mesh position={[panelW / 2 - 0.01, h * 0.15, doorT / 2 + 0.002]}>
+        <boxGeometry args={[0.02, 0.08, 0.004]} />
+        <meshStandardMaterial color="#d1d5db" metalness={0.8} roughness={0.3} />
+      </mesh>
+    </group>
+  );
+}
+
+function Gate3D({ obs, roofHeight, pxPerMeter }: { obs: any; roofHeight: number; pxPerMeter: number }) {
+  if (!obs.vertices || obs.vertices.length < 3) return null;
+  
+  const pts = obs.vertices.map((v: any) => ({ x: v.x / pxPerMeter, y: v.y / pxPerMeter }));
+  const centerX = pts.reduce((sum: number, p: any) => sum + p.x, 0) / pts.length;
+  const centerY = pts.reduce((sum: number, p: any) => sum + p.y, 0) / pts.length;
+  
+  let w = obs.width;
+  let l = obs.length;
+  if (!w || !l) {
+    const minX = Math.min(...pts.map((p: any) => p.x));
+    const maxX = Math.max(...pts.map((p: any) => p.x));
+    const minY = Math.min(...pts.map((p: any) => p.y));
+    const maxY = Math.max(...pts.map((p: any) => p.y));
+    w = maxX - minX;
+    l = maxY - minY;
+  }
+  
+  let gateW = w;
+  let gateT = l;
+  let extraRot = 0;
+  if (gateT > gateW) {
+    const temp = gateW;
+    gateW = gateT;
+    gateT = temp;
+    extraRot = Math.PI / 2;
+  }
+  gateT = Math.min(gateT, 0.2);
+  
+  const h = obs.height || 2.5;
+  const rad = -(obs.azimuth || 0) * Math.PI / 180 + extraRot;
+  const elev = obs.elevation || 0;
+  
+  const pillarW = 0.25;
+  const pillarH = h + 0.2;
+  const clearW = gateW - pillarW * 2;
+  const barCount = Math.max(3, Math.floor(clearW / 0.18));
+  
+  return (
+    <group position={[centerX, roofHeight + elev, centerY]} rotation={[0, rad, 0]}>
+      {/* Left Pillar */}
+      <mesh position={[-gateW / 2 + pillarW / 2, pillarH / 2, 0]} receiveShadow castShadow>
+        <boxGeometry args={[pillarW, pillarH, gateT * 1.5]} />
+        <meshStandardMaterial color="#475569" roughness={0.8} />
+      </mesh>
+      {/* Right Pillar */}
+      <mesh position={[gateW / 2 - pillarW / 2, pillarH / 2, 0]} receiveShadow castShadow>
+        <boxGeometry args={[pillarW, pillarH, gateT * 1.5]} />
+        <meshStandardMaterial color="#475569" roughness={0.8} />
+      </mesh>
+      {/* Top Gate Frame Bar */}
+      <mesh position={[0, h - 0.05, 0]} receiveShadow castShadow>
+        <boxGeometry args={[clearW, 0.1, gateT * 0.8]} />
+        <meshStandardMaterial color="#f59e0b" metalness={0.7} roughness={0.3} />
+      </mesh>
+      {/* Bottom Gate Frame Bar */}
+      <mesh position={[0, 0.15, 0]} receiveShadow castShadow>
+        <boxGeometry args={[clearW, 0.1, gateT * 0.8]} />
+        <meshStandardMaterial color="#f59e0b" metalness={0.7} roughness={0.3} />
+      </mesh>
+      {/* Middle Gate Horizontal Bar */}
+      <mesh position={[0, h / 2, 0]} receiveShadow castShadow>
+        <boxGeometry args={[clearW, 0.08, gateT * 0.6]} />
+        <meshStandardMaterial color="#f59e0b" metalness={0.7} roughness={0.3} />
+      </mesh>
+      {/* Vertical Pickets */}
+      {Array.from({ length: barCount }).map((_, idx) => {
+        const xPos = -clearW / 2 + ((idx + 0.5) / barCount) * clearW;
+        return (
+          <mesh key={`picket-${idx}`} position={[xPos, h / 2, 0]} receiveShadow castShadow>
+            <boxGeometry args={[0.04, h - 0.1, gateT * 0.5]} />
+            <meshStandardMaterial color="#1e293b" metalness={0.8} roughness={0.2} />
+          </mesh>
+        );
+      })}
+    </group>
+  );
+}
+
+function Road3D({ obs, roofHeight, pxPerMeter }: { obs: any; roofHeight: number; pxPerMeter: number }) {
+  if (!obs.vertices || obs.vertices.length < 3) return null;
+  
+  const pts = obs.vertices.map((v: any) => ({ x: v.x / pxPerMeter, y: v.y / pxPerMeter }));
+  const centerX = pts.reduce((sum: number, p: any) => sum + p.x, 0) / pts.length;
+  const centerY = pts.reduce((sum: number, p: any) => sum + p.y, 0) / pts.length;
+  
+  // Determine dimensions
+  let w = obs.width;
+  let l = obs.length;
+  if (!w || !l) {
+    const minX = Math.min(...pts.map((p: any) => p.x));
+    const maxX = Math.max(...pts.map((p: any) => p.x));
+    const minY = Math.min(...pts.map((p: any) => p.y));
+    const maxY = Math.max(...pts.map((p: any) => p.y));
+    w = maxX - minX;
+    l = maxY - minY;
+  }
+  
+  let roadWidth = w;
+  let roadLength = l;
+  let extraRot = 0;
+  if (roadWidth > roadLength) {
+    const temp = roadWidth;
+    roadWidth = roadLength;
+    roadLength = temp;
+    extraRot = Math.PI / 2;
+  }
+
+  const h = obs.height || 0.05; // Base asphalt height
+  const rad = -(obs.azimuth || 0) * Math.PI / 180 + extraRot;
+  
+  const halfW = roadWidth / 2;
+  const halfL = roadLength / 2;
+  
+  // Curbs / Shoulders on outer edges
+  const curbW = Math.min(0.4, roadWidth * 0.08);
+  const curbH = h + 0.05; // Raised grey curb
+  
+  // Double yellow lines inside curbs
+  const yellowW = Math.min(0.08, roadWidth * 0.015);
+  const yellowGap = yellowW * 0.8;
+  const yellowY = h + 0.005; // Slightly above asphalt
+  
+  const leftY1 = -halfW + curbW + yellowW / 2 + 0.05;
+  const leftY2 = leftY1 + yellowW + yellowGap;
+  const rightY1 = halfW - curbW - yellowW / 2 - 0.05;
+  const rightY2 = rightY1 - yellowW - yellowGap;
+  
+  // Centerline dashes
+  const lanes = obs.roadLanes || 2;
+  const dashL = Math.min(2.5, Math.max(1.0, roadLength * 0.1));
+  const dashGap = dashL * 0.6;
+  const dashW = Math.min(0.12, roadWidth * 0.025);
+  
+  const dashes: number[] = [];
+  let currZ = -halfL + dashL / 2 + 0.5;
+  while (currZ <= halfL - dashL / 2 - 0.5) {
+    dashes.push(currZ);
+    currZ += dashL + dashGap;
+  }
+
+  return (
+    <group position={[centerX, roofHeight, centerY]} rotation={[0, rad, 0]}>
+      {/* Dark Asphalt Surface */}
+      <mesh position={[0, h / 2, 0]} receiveShadow castShadow>
+        <boxGeometry args={[roadWidth, h, roadLength]} />
+        <meshStandardMaterial color="#262626" roughness={0.95} metalness={0.1} />
+      </mesh>
+      
+      {/* Left & Right Grey Curbs */}
+      <mesh position={[-halfW + curbW / 2, curbH / 2, 0]} receiveShadow castShadow>
+        <boxGeometry args={[curbW, curbH, roadLength]} />
+        <meshStandardMaterial color="#6b7280" roughness={0.8} />
+      </mesh>
+      <mesh position={[halfW - curbW / 2, curbH / 2, 0]} receiveShadow castShadow>
+        <boxGeometry args={[curbW, curbH, roadLength]} />
+        <meshStandardMaterial color="#6b7280" roughness={0.8} />
+      </mesh>
+
+      {/* Double Yellow Line - Left Edge */}
+      <mesh position={[leftY1, yellowY / 2, 0]} receiveShadow>
+        <boxGeometry args={[yellowW, yellowY, roadLength]} />
+        <meshStandardMaterial color="#facc15" roughness={0.5} />
+      </mesh>
+      <mesh position={[leftY2, yellowY / 2, 0]} receiveShadow>
+        <boxGeometry args={[yellowW, yellowY, roadLength]} />
+        <meshStandardMaterial color="#facc15" roughness={0.5} />
+      </mesh>
+
+      {/* Double Yellow Line - Right Edge */}
+      <mesh position={[rightY1, yellowY / 2, 0]} receiveShadow>
+        <boxGeometry args={[yellowW, yellowY, roadLength]} />
+        <meshStandardMaterial color="#facc15" roughness={0.5} />
+      </mesh>
+      <mesh position={[rightY2, yellowY / 2, 0]} receiveShadow>
+        <boxGeometry args={[yellowW, yellowY, roadLength]} />
+        <meshStandardMaterial color="#facc15" roughness={0.5} />
+      </mesh>
+
+      {/* Centerline styling based on lanes */}
+      {lanes === 2 && dashes.map((zPos, idx) => (
+        <mesh key={`dash-${idx}`} position={[0, (h + 0.006) / 2, zPos]} receiveShadow>
+          <boxGeometry args={[dashW, h + 0.006, dashL]} />
+          <meshStandardMaterial color="#ffffff" roughness={0.4} />
+        </mesh>
+      ))}
+
+      {lanes === 4 && (
+        <>
+          {/* Double yellow center divider */}
+          <mesh position={[-yellowW - 0.03, yellowY / 2, 0]} receiveShadow>
+            <boxGeometry args={[yellowW, yellowY, roadLength]} />
+            <meshStandardMaterial color="#facc15" roughness={0.5} />
+          </mesh>
+          <mesh position={[yellowW + 0.03, yellowY / 2, 0]} receiveShadow>
+            <boxGeometry args={[yellowW, yellowY, roadLength]} />
+            <meshStandardMaterial color="#facc15" roughness={0.5} />
+          </mesh>
+          {/* White dashed lane dividers for lanes 1|2 and 3|4 */}
+          {dashes.map((zPos, idx) => (
+            <group key={`dash4-${idx}`}>
+              <mesh position={[-roadWidth / 4, (h + 0.006) / 2, zPos]} receiveShadow>
+                <boxGeometry args={[dashW, h + 0.006, dashL]} />
+                <meshStandardMaterial color="#ffffff" roughness={0.4} />
+              </mesh>
+              <mesh position={[roadWidth / 4, (h + 0.006) / 2, zPos]} receiveShadow>
+                <boxGeometry args={[dashW, h + 0.006, dashL]} />
+                <meshStandardMaterial color="#ffffff" roughness={0.4} />
+              </mesh>
+            </group>
+          ))}
+        </>
+      )}
     </group>
   );
 }

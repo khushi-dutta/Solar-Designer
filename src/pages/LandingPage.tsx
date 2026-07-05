@@ -27,42 +27,42 @@ const FEATURES = [
     words: ['Any', 'roof', 'geometry.', 'Mapped', 'in', 'seconds.'],
     body: 'Automatic tracing of flat, gable, hip, multi-face, dormer and industrial profiles from satellite imagery. No manual CAD drawing. Parapets, curves, and pitch variations handled effortlessly.',
     tag: '100+ ROOF PROFILES',
-    accent: '#7C83FD',
+    accent: '#ffffff',
   },
   {
     num: '02', total: '06',
     words: ['Auto-layout.', 'Zero', 'manual', 'placement.'],
     body: 'Our panel placement engine fills every usable surface while respecting CEA setbacks, walkway fire codes, orientation and row-spacing from real shadow geometry — not rules of thumb.',
     tag: 'SUB-HOURLY IRRADIANCE',
-    accent: '#F59E0B',
+    accent: '#ffffff',
   },
   {
     num: '03', total: '06',
     words: ['Hour-by-hour', 'shadow', 'simulation.'],
     body: 'Each panel receives an individual solar-access score based on 365-day sun path physics. Shaded modules are automatically flagged and pruned before your proposal is exported.',
     tag: 'PER-PANEL SHADING',
-    accent: '#10B981',
+    accent: '#ffffff',
   },
   {
     num: '04', total: '06',
     words: ['IS/IEC-compliant', 'auto', 'stringing.'],
     body: 'String configuration, MPPT voltage window sizing, DC cable drop calculation, and protection sizing — all calculated to Indian standards (IS 732 / IEC 60364-7-712).',
     tag: 'CEA 2013 + IEC COMPLIANT',
-    accent: '#EF4444',
+    accent: '#ffffff',
   },
   {
     num: '05', total: '06',
     words: ['Bankable', 'energy', 'yield', '&', 'financials.'],
     body: 'Physics-based yield model accounting for NOCT thermal losses, bifacial albedo gain, and seasonal soiling. Ties into a 25-year cashflow with IRR, LCOE, and simple payback.',
     tag: 'DUFFIE & BECKMAN MODEL',
-    accent: '#8B5CF6',
+    accent: '#ffffff',
   },
   {
     num: '06', total: '06',
     words: ['One-click', 'proposal', '&', 'SLD', 'export.'],
     body: 'Single Line Diagrams (SLD), Bill of Materials (BOM), structural load reports, and customer presentation decks generated in under 90 seconds. Share via link or instant PDF.',
     tag: 'INSTANT SHARE & PRINT',
-    accent: '#06B6D4',
+    accent: '#ffffff',
   },
 ];
 
@@ -464,11 +464,6 @@ export default function LandingPage() {
               
               {/* Left Side: Step Details with Word-by-Word Animation */}
               <div className="lp-stage-left">
-                <div className="lp-stage-step-counter">
-                  <span className="lp-stage-indicator-dot" style={{ background: currentFeat.accent }} />
-                  <span className="lp-stage-step-num">{currentFeat.num} / {currentFeat.total}</span>
-                </div>
-
                 <h3 className="lp-stage-title" key={`title-${activeFeature}`}>
                   {currentFeat.words.map((w, idx) => (
                     <span 
@@ -552,14 +547,14 @@ export default function LandingPage() {
                         <div className="lp-vis-roof-surface">
                           <div className="lp-vis-shadow-cast" />
                           <div className="lp-vis-panel-row">
-                            <span className="lp-p-chip" style={{ background: '#10B981' }}>99%</span>
-                            <span className="lp-p-chip" style={{ background: '#10B981' }}>98%</span>
-                            <span className="lp-p-chip" style={{ background: '#F59E0B' }}>84%</span>
-                            <span className="lp-p-chip lp-p-chip--bad" style={{ background: '#EF4444' }}>42%</span>
+                            <span className="lp-p-chip" style={{ background: '#ffffff', color: '#000' }}>99%</span>
+                            <span className="lp-p-chip" style={{ background: '#ffffff', color: '#000' }}>98%</span>
+                            <span className="lp-p-chip" style={{ background: '#a1a1aa', color: '#000' }}>84%</span>
+                            <span className="lp-p-chip lp-p-chip--bad" style={{ background: '#27272a', color: '#fff' }}>42%</span>
                           </div>
                         </div>
                       </div>
-                      <div className="lp-vis-badge-float" style={{ borderColor: '#10B981', color: '#10B981' }}>
+                      <div className="lp-vis-badge-float" style={{ borderColor: '#ffffff', color: '#ffffff' }}>
                         ✓ SHADED MODULES PRUNED AUTOMATICALLY
                       </div>
                     </div>
@@ -580,7 +575,7 @@ export default function LandingPage() {
                           <div className="lp-inv-icon">⚡</div>
                           <div>
                             <div>SOLIS 15 kW INVERTER</div>
-                            <small style={{ color: '#10B981' }}>MPPT 1 · OK (400V - 800V)</small>
+                            <small style={{ color: '#ffffff' }}>MPPT 1 · OK (400V - 800V)</small>
                           </div>
                         </div>
                       </div>
@@ -642,7 +637,7 @@ export default function LandingPage() {
                 <button
                   key={idx}
                   className={`lp-page-dot ${idx === activeFeature ? 'lp-page-dot--active' : ''}`}
-                  style={{ background: idx === activeFeature ? currentFeat.accent : undefined }}
+                  style={{ background: idx === activeFeature ? '#000000' : undefined }}
                   onClick={() => setActiveFeature(idx)}
                 />
               ))}
@@ -657,7 +652,6 @@ export default function LandingPage() {
               {FEATURES.map((feat, idx) => (
                 <div key={idx} className="lp-mobile-feat-card" style={{ borderTop: `4px solid ${feat.accent}` }}>
                   <div className="lp-mobile-feat-header">
-                    <span className="lp-mobile-feat-num" style={{ color: feat.accent }}>STEP {feat.num} / {feat.total}</span>
                     <span className="lp-mobile-feat-tag" style={{ background: `${feat.accent}15`, color: feat.accent }}>
                       {feat.tag}
                     </span>

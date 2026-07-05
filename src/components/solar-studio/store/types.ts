@@ -18,6 +18,7 @@ export type ToolType =
   | 'obstruction_elevated' | 'obstruction_building' | 'obstruction_solar_wh'
   | 'obstruction_ladder' | 'obstruction_windmill' | 'obstruction_other'
   | 'obstruction_car' | 'obstruction_motorcycle'
+  | 'obstruction_road' | 'obstruction_gate' | 'obstruction_window' | 'obstruction_door' | 'obstruction_light'
   | 'module_add' | 'module_delete' | 'module_toggle'
   | 'component_inverter'
   | 'dimension'
@@ -192,7 +193,8 @@ export type ObstructionType =
   | 'tank' | 'dish' | 'chimney'
   | 'elevated' | 'building' | 'solar_wh'
   | 'ladder' | 'windmill' | 'other'
-  | 'car' | 'motorcycle';
+  | 'car' | 'motorcycle'
+  | 'road' | 'gate' | 'window' | 'door' | 'light';
 
 export interface DesignObstruction {
   id: string;
@@ -203,7 +205,13 @@ export interface DesignObstruction {
   radius?: number;
   height: number;
   width?: number;
+  length?: number;
   azimuth?: number;
+  elevation?: number;
+  gateType?: string;
+  lightType?: string;
+  lightOn?: boolean;
+  roadLanes?: number;
   trunkHeight?: number;
   crownHeight?: number;
   crownRadius?: number;

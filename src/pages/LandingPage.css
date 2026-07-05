@@ -516,11 +516,7 @@
     0 0 0 4px #1a1e26,
     0 25px 60px -15px rgba(0, 0, 0, 0.5),
     0 50px 100px -25px rgba(0, 0, 0, 0.35);
-  transition: transform 600ms cubic-bezier(0.16, 1, 0.3, 1);
   flex-shrink: 0;
-}
-.lp-iphone-chassis:hover {
-  transform: translateY(-6px) scale(1.015);
 }
 .lp-iphone-glass {
   position: relative;
@@ -671,7 +667,6 @@
   display: flex;
   flex-direction: column;
   box-shadow: 0 -10px 25px rgba(0,0,0,0.3);
-  animation: sheetSlideUp 350ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 @keyframes sheetSlideUp {
   from { opacity: 0; transform: translateY(15px); }
@@ -774,7 +769,7 @@
   width: 100%;
   height: min(78vh, 800px);
   margin: 0 auto;
-  background: #0a0a0a;
+  background: #000000;
   border-radius: 20px;
   border: 1px solid rgba(255,255,255,0.12);
   box-shadow: 0 40px 80px -20px rgba(0,0,0,0.6);
@@ -855,7 +850,7 @@
   width: 100%;
   height: 100%;
   min-height: 360px;
-  background: #111620;
+  background: #000000;
   border: 1px solid rgba(255,255,255,0.08);
   border-radius: 16px;
   padding: 32px;
@@ -869,8 +864,8 @@
 /* Step 01: Roof Tracing Wireframe */
 .lp-vis-step01 { width: 100%; height: 100%; position: relative; display: flex; align-items: center; justify-content: center; }
 .lp-vis-polygon {
-  width: 70%; height: 60%; border: 2px dashed #7C83FD; border-radius: 8px; position: relative;
-  background: rgba(124, 131, 253, 0.1); display: flex; align-items: center; justify-content: center;
+  width: 70%; height: 60%; border: 2px dashed #ffffff; border-radius: 8px; position: relative;
+  background: rgba(255, 255, 255, 0.05); display: flex; align-items: center; justify-content: center;
   animation: pulse-poly 3s infinite ease-in-out;
 }
 @keyframes pulse-poly { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.03); } }
@@ -886,9 +881,9 @@
 /* Step 03: Shading Physics */
 .lp-vis-step03 { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 24px; }
 .lp-vis-sun-path { width: 80%; height: 4px; background: rgba(255,255,255,0.15); border-radius: 2px; position: relative; }
-.lp-vis-sun-ball { width: 20px; height: 20px; border-radius: 50%; background: #FFB800; position: absolute; top: -8px; left: 30%; box-shadow: 0 0 20px #FFB800; animation: sun-glide 4s infinite alternate ease-in-out; }
+.lp-vis-sun-ball { width: 20px; height: 20px; border-radius: 50%; background: #ffffff; position: absolute; top: -8px; left: 30%; box-shadow: 0 0 15px rgba(255,255,255,0.8); animation: sun-glide 4s infinite alternate ease-in-out; }
 @keyframes sun-glide { 0% { left: 10%; } 100% { left: 80%; } }
-.lp-vis-roof-surface { width: 85%; padding: 30px; background: #1a202c; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1); text-align: center; }
+.lp-vis-roof-surface { width: 85%; padding: 30px; background: #000000; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1); text-align: center; }
 .lp-vis-panel-row { display: flex; gap: 10px; justify-content: center; }
 .lp-p-chip { padding: 6px 12px; border-radius: 4px; font-size: 12px; font-weight: 800; color: #fff; }
 .lp-p-chip--bad { text-decoration: line-through; opacity: 0.7; }
@@ -896,11 +891,11 @@
 /* Step 04: Stringing Flow */
 .lp-vis-step04 { width: 100%; }
 .lp-vis-string-flow { display: flex; flex-direction: column; align-items: center; gap: 16px; width: 100%; }
-.lp-string-box { padding: 16px 24px; border: 2px solid #EF4444; border-radius: 8px; background: rgba(239, 68, 68, 0.1); display: flex; flex-direction: column; align-items: center; color: #fff; }
+.lp-string-box { padding: 16px 24px; border: 2px solid #ffffff; border-radius: 8px; background: rgba(255, 255, 255, 0.05); display: flex; flex-direction: column; align-items: center; color: #fff; }
 .lp-string-wire { width: 3px; height: 40px; background: rgba(255,255,255,0.2); position: relative; overflow: hidden; }
 .lp-wire-pulse { position: absolute; top: -100%; left: 0; right: 0; height: 50%; animation: wire-flow 1s infinite linear; }
 @keyframes wire-flow { 0% { top: -50%; } 100% { top: 100%; } }
-.lp-inverter-box { display: flex; align-items: center; gap: 14px; padding: 16px 24px; background: #1e293b; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); color: #fff; }
+.lp-inverter-box { display: flex; align-items: center; gap: 14px; padding: 16px 24px; background: #000000; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); color: #fff; }
 .lp-inv-icon { font-size: 24px; }
 
 /* Step 05: Financial ROI Chart */
@@ -915,10 +910,10 @@
 .lp-vis-step06 { width: 100%; display: flex; justify-content: center; }
 .lp-pdf-deck { display: flex; gap: 16px; width: 90%; }
 .lp-pdf-card { flex: 1; background: #fff; border-radius: 8px; padding: 16px; color: #111; box-shadow: 0 10px 25px rgba(0,0,0,0.4); transform: rotate(-2deg); transition: transform 300ms; }
-.lp-pdf-card--2 { transform: rotate(2deg) scale(1.05); z-index: 2; border: 2px solid #06B6D4; }
+.lp-pdf-card--2 { transform: rotate(2deg) scale(1.05); z-index: 2; border: 2px solid #ffffff; }
 .lp-pdf-head { font-size: 10px; font-weight: 800; margin-bottom: 12px; letter-spacing: 0.1em; }
 .lp-pdf-lines { height: 80px; background: repeating-linear-gradient(to bottom, #eee 0, #eee 2px, transparent 2px, transparent 12px); }
-.lp-pdf-hero-box { height: 60px; background: #06B6D4; border-radius: 4px; margin-bottom: 12px; opacity: 0.2; }
+.lp-pdf-hero-box { height: 60px; background: #3f3f46; border-radius: 4px; margin-bottom: 12px; opacity: 0.2; }
 .lp-pdf-row { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 6px; border-bottom: 1px solid #eee; pb: 4px; }
 
 .lp-vis-badge-float {
@@ -1434,7 +1429,7 @@
   }
   
   .lp-mobile-feat-card {
-    background: #0a0e17;
+    background: #000000;
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 20px;
     padding: 28px;

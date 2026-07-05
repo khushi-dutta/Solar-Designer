@@ -796,13 +796,47 @@ function ObstructionPanel({ obs }: { obs: DesignObstruction }) {
               }} />
           </div>
         )}
-        {['dish', 'windmill', 'chimney', 'tank', 'cylinder', 'ladder', 'car', 'motorcycle'].includes(obs.type) && (
+        {['dish', 'windmill', 'chimney', 'tank', 'cylinder', 'ladder', 'car', 'motorcycle', 'road', 'gate', 'window', 'door', 'light', 'building', 'rectangle', 'elevated', 'other', 'solar_wh'].includes(obs.type) && (
           <div className="panel-field-row">
             <span className="panel-label">Direction (deg)</span>
             <input type="number" className="panel-input-sm" value={obs.azimuth ?? 0}
               onChange={e => {
                 const val = parseFloat(e.target.value);
-                if (!isNaN(val)) store.updateObstruction(obs.id, { azimuth: val });
+                if (!isNaN(val)) {
+                  if (obs.vertices && obs.vertices.length === 4) {
+                    const v = obs.vertices;
+                    const minX = Math.min(...v.map((p: any) => p.x));
+                    const maxX = Math.max(...v.map((p: any) => p.x));
+                    const minY = Math.min(...v.map((p: any) => p.y));
+                    const maxY = Math.max(...v.map((p: any) => p.y));
+                    const w = obs.width || ((maxX - minX) / store.pxPerMeter);
+                    const l = obs.length || ((maxY - minY) / store.pxPerMeter);
+                    const cx = (minX + maxX) / 2;
+                    const cy = (minY + maxY) / 2;
+                    const hw = (w * store.pxPerMeter) / 2;
+                    const hl = (l * store.pxPerMeter) / 2;
+                    const rad = (val * Math.PI) / 180;
+                    const cos = Math.cos(rad);
+                    const sin = Math.sin(rad);
+                    const rotatePt = (dx: number, dy: number) => ({
+                      x: cx + (dx * cos - dy * sin),
+                      y: cy + (dx * sin + dy * cos)
+                    });
+                    store.updateObstruction(obs.id, {
+                      azimuth: val,
+                      width: w,
+                      length: l,
+                      vertices: [
+                        rotatePt(-hw, -hl),
+                        rotatePt(hw, -hl),
+                        rotatePt(hw, hl),
+                        rotatePt(-hw, hl)
+                      ]
+                    });
+                  } else {
+                    store.updateObstruction(obs.id, { azimuth: val });
+                  }
+                }
               }} />
           </div>
         )}
@@ -816,8 +850,37 @@ function ObstructionPanel({ obs }: { obs: DesignObstruction }) {
               }}>Flip</button>
           </div>
         )}
+        {obs.type === 'light' && (
+          <>
+            <div className="panel-field-row">
+              <span className="panel-label">Light Style</span>
+              <select className="panel-input-sm" value={obs.lightType || 'solar_led'} style={{ width: 145 }}
+                onChange={e => store.updateObstruction(obs.id, { lightType: e.target.value })}>
+                <option value="classic">Classic Lamp Post</option>
+                <option value="solar_led">LED Solar Street Light</option>
+                <option value="modern_curved">Modern Curved Arm</option>
+              </select>
+            </div>
+            <div className="panel-field-row">
+              <span className="panel-label">Height (m)</span>
+              <input type="number" className="panel-input-sm" step={0.5} value={Number((obs.height || 4.5).toFixed(1))}
+                onChange={e => {
+                  const val = parseFloat(e.target.value);
+                  if (!isNaN(val) && val > 0) store.updateObstruction(obs.id, { height: val });
+                }} />
+            </div>
+            <div className="panel-field-row">
+              <span className="panel-label">Night Glow</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <input type="checkbox" checked={obs.lightOn !== false}
+                  onChange={e => store.updateObstruction(obs.id, { lightOn: e.target.checked })} />
+                <span style={{ fontSize: '12px', color: '#cbd5e1' }}>{obs.lightOn !== false ? 'Light ON (Glows at Night)' : 'Light OFF'}</span>
+              </div>
+            </div>
+          </>
+        )}
         {(() => {
-          const isRectObs = ['rectangle', 'elevated', 'building', 'solar_wh', 'other'].includes(obs.type) && obs.vertices?.length === 4;
+          const isRectObs = ['rectangle', 'elevated', 'building', 'solar_wh', 'other', 'road', 'gate', 'window', 'door'].includes(obs.type) && obs.vertices?.length === 4;
           if (!isRectObs) return null;
           
           const v = obs.vertices;
@@ -825,8 +888,8 @@ function ObstructionPanel({ obs }: { obs: DesignObstruction }) {
           const maxX = Math.max(...v.map((p: any) => p.x));
           const minY = Math.min(...v.map((p: any) => p.y));
           const maxY = Math.max(...v.map((p: any) => p.y));
-          const currentWidth = (maxX - minX) / store.pxPerMeter;
-          const currentLength = (maxY - minY) / store.pxPerMeter;
+          const currentWidth = obs.width || ((maxX - minX) / store.pxPerMeter);
+          const currentLength = obs.length || ((maxY - minY) / store.pxPerMeter);
           const cx = (minX + maxX) / 2;
           const cy = (minY + maxY) / 2;
 
@@ -834,12 +897,19 @@ function ObstructionPanel({ obs }: { obs: DesignObstruction }) {
             if (w <= 0 || l <= 0 || isNaN(w) || isNaN(l)) return;
             const hw = (w * store.pxPerMeter) / 2;
             const hl = (l * store.pxPerMeter) / 2;
+            const rad = ((obs.azimuth || 0) * Math.PI) / 180;
+            const cos = Math.cos(rad);
+            const sin = Math.sin(rad);
+            const rotatePt = (dx: number, dy: number) => ({
+              x: cx + (dx * cos - dy * sin),
+              y: cy + (dx * sin + dy * cos)
+            });
             store.updateObstruction(obs.id, {
               vertices: [
-                { x: cx - hw, y: cy - hl },
-                { x: cx + hw, y: cy - hl },
-                { x: cx + hw, y: cy + hl },
-                { x: cx - hw, y: cy + hl }
+                rotatePt(-hw, -hl),
+                rotatePt(hw, -hl),
+                rotatePt(hw, hl),
+                rotatePt(-hw, hl)
               ],
               width: w,
               length: l
@@ -864,6 +934,49 @@ function ObstructionPanel({ obs }: { obs: DesignObstruction }) {
                     if (!isNaN(val) && val > 0) handleResize(currentWidth, val);
                   }} />
               </div>
+              <div className="panel-field-row">
+                <span className="panel-label">Height (m)</span>
+                <input type="number" className="panel-input-sm" step={0.1} value={Number((obs.height || 0.6).toFixed(2))}
+                  onChange={e => {
+                    const val = parseFloat(e.target.value);
+                    if (!isNaN(val) && val >= 0) store.updateObstruction(obs.id, { height: val });
+                  }} />
+              </div>
+              {obs.type === 'window' && (
+                <div className="panel-field-row">
+                  <span className="panel-label">Sill Elevation (m)</span>
+                  <input type="number" className="panel-input-sm" step={0.1} value={Number((obs.elevation || 1.0).toFixed(2))}
+                    onChange={e => {
+                      const val = parseFloat(e.target.value);
+                      if (!isNaN(val) && val >= 0) store.updateObstruction(obs.id, { elevation: val });
+                    }} />
+                </div>
+              )}
+              {(obs.type === 'gate' || obs.type === 'door') && (
+                <div className="panel-field-row">
+                  <span className="panel-label">Style / Type</span>
+                  <select className="panel-input-sm" value={obs.gateType || (obs.type === 'door' ? 'panel_door' : 'swing')} style={{ width: 130 }}
+                    onChange={e => store.updateObstruction(obs.id, { gateType: e.target.value })}>
+                    <option value="panel_door">Modern Panel Door</option>
+                    <option value="glass_door">Glass Entrance</option>
+                    <option value="swing">Swing Fence</option>
+                    <option value="sliding">Sliding Fence</option>
+                    <option value="barrier">Boom Barrier</option>
+                    <option value="industrial">Industrial Fence</option>
+                  </select>
+                </div>
+              )}
+              {obs.type === 'road' && (
+                <div className="panel-field-row">
+                  <span className="panel-label">Road Lanes</span>
+                  <select className="panel-input-sm" value={obs.roadLanes || 2} style={{ width: 110 }}
+                    onChange={e => store.updateObstruction(obs.id, { roadLanes: Number(e.target.value) })}>
+                    <option value={1}>1 Lane (Driveway)</option>
+                    <option value={2}>2 Lanes (Standard)</option>
+                    <option value={4}>4 Lanes (Highway)</option>
+                  </select>
+                </div>
+              )}
             </>
           );
         })()}

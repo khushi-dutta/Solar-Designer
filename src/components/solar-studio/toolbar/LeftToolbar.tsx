@@ -11,7 +11,7 @@ import {
   Hexagon, Triangle, Edit3, PenTool, Car, Bike,
   Circle, Square, GripHorizontal, MoreHorizontal, Menu, List, TreePine, 
   Database, Satellite, Factory, Building, Droplet, ArrowUpToLine, HelpCircle, Wind,
-  Plus, Minus, PlusSquare, Eye, EyeOff
+  Plus, Minus, PlusSquare, Eye, EyeOff, Navigation, DoorOpen, DoorClosed, AppWindow, Lightbulb
 } from 'lucide-react';
 import WireSizeCalculatorModal from '../panels/WireSizeCalculatorModal';
 import AutoStringModal from '../panels/AutoStringModal';
@@ -58,6 +58,11 @@ const TOOLS: (ToolDef | 'divider')[] = [
       { icon: <Satellite size={14} />, label: 'Dish', tool: 'obstruction_dish' },
       { icon: <Factory size={14} />, label: 'Chimney', tool: 'obstruction_chimney' },
       { icon: <Building size={14} />, label: 'Building', tool: 'obstruction_building' },
+      { icon: <Navigation size={14} />, label: 'Road', tool: 'obstruction_road' },
+      { icon: <DoorOpen size={14} />, label: 'Fence', tool: 'obstruction_gate' },
+      { icon: <DoorClosed size={14} />, label: 'Door', tool: 'obstruction_door' },
+      { icon: <AppWindow size={14} />, label: 'Window', tool: 'obstruction_window' },
+      { icon: <Lightbulb size={14} />, label: 'Street Light', tool: 'obstruction_light' },
       { icon: <Droplet size={14} />, label: 'Solar WH', tool: 'obstruction_solar_wh' },
       { icon: <List size={14} />, label: 'Ladder', tool: 'obstruction_ladder' },
       { icon: <Car size={14} />, label: 'Car (EV/SUV)', tool: 'obstruction_car' },

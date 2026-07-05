@@ -632,19 +632,19 @@ export default function DesignCanvas() {
       }
     }
 
-    if (['obstruction_cylinder', 'obstruction_tank', 'obstruction_dish', 'obstruction_chimney', 'obstruction_windmill'].includes(tool)) {
+    if (['obstruction_cylinder', 'obstruction_tank', 'obstruction_dish', 'obstruction_chimney', 'obstruction_windmill', 'obstruction_light'].includes(tool)) {
       const type = tool.replace('obstruction_', '') as DesignObstruction['type'];
       const newId = uid();
       store.addObstruction({
         id: newId, type, roofId,
-        vertices: [], center: point, radius: 15, height: type === 'windmill' ? 8 : (type === 'tank' ? 2 : 0.6),
+        vertices: [], center: point, radius: 12, height: type === 'windmill' ? 8 : (type === 'light' ? 4.5 : (type === 'tank' ? 2 : 0.6)), lightType: 'solar_led',
       });
       store.setActiveTool('select');
       store.selectObjects([newId], 'obstruction');
       return;
     }
 
-    if (['obstruction_rectangle', 'obstruction_elevated', 'obstruction_building', 'obstruction_solar_wh', 'obstruction_other'].includes(tool)) {
+    if (['obstruction_rectangle', 'obstruction_elevated', 'obstruction_building', 'obstruction_solar_wh', 'obstruction_other', 'obstruction_road', 'obstruction_gate', 'obstruction_window', 'obstruction_door'].includes(tool)) {
       if (!store.isDrawing) {
         store.setIsDrawing(true);
         store.addDrawingVertex(point);
@@ -657,7 +657,11 @@ export default function DesignCanvas() {
             p1, { x: point.x, y: p1.y },
             point, { x: p1.x, y: point.y },
           ],
-          height: type === 'building' ? 6 : (type === 'solar_wh' ? 1.2 : 0.6),
+          height: type === 'building' ? 6 : (type === 'solar_wh' ? 1.2 : (type === 'gate' ? 2.5 : (type === 'door' ? 2.1 : (type === 'window' ? 1.2 : (type === 'road' ? 0.05 : 0.6))))),
+          elevation: type === 'window' ? 1.0 : 0,
+          azimuth: 0,
+          width: Math.abs(point.x - p1.x) / store.pxPerMeter,
+          length: Math.abs(point.y - p1.y) / store.pxPerMeter,
         };
         store.addObstruction(obs);
         store.clearDrawing();
@@ -1156,7 +1160,7 @@ export default function DesignCanvas() {
             const isSelected = store.selectedIds.includes(obs.id);
             const strokeColor = isSelected ? '#fbbf24' : '#ef4444';
 
-            if (['cylinder', 'tank', 'dish', 'chimney', 'windmill'].includes(obs.type) && obs.center) {
+            if (['cylinder', 'tank', 'dish', 'chimney', 'windmill', 'light'].includes(obs.type) && obs.center) {
               return (
                 <Circle
                   key={obs.id}
@@ -1166,8 +1170,8 @@ export default function DesignCanvas() {
                   x={obs.center.x}
                   y={obs.center.y}
                   radius={obs.radius || 15}
-                  fill="#ef444433"
-                  stroke={strokeColor}
+                  fill={obs.type === 'light' ? '#fef08a66' : '#ef444433'}
+                  stroke={obs.type === 'light' ? '#eab308' : strokeColor}
                   strokeWidth={1.5}
                   hitStrokeWidth={15}
                   draggable={store.activeTool === 'select'}
@@ -1317,9 +1321,11 @@ export default function DesignCanvas() {
             // Polygon / Rectangle
             if (obs.vertices && obs.vertices.length >= 3) {
               const flat = obs.vertices.flatMap(v => [v.x, v.y]);
+              const fill = obs.type === 'road' ? '#33415555' : (obs.type === 'gate' ? '#f59e0b55' : (obs.type === 'door' ? '#4b556355' : (obs.type === 'window' ? '#38bdf855' : '#ef444422')));
+              const stroke = obs.type === 'road' ? '#94a3b8' : (obs.type === 'gate' ? '#f59e0b' : (obs.type === 'door' ? '#6b7280' : (obs.type === 'window' ? '#38bdf8' : strokeColor)));
               return (
                 <Line key={obs.id} id={obs.id} name="obstruction" data-type="obstruction"
-                  points={flat} closed fill="#ef444422" stroke={strokeColor}
+                  points={flat} closed fill={fill} stroke={stroke}
                   strokeWidth={1.5} hitStrokeWidth={15}
                   draggable={store.activeTool === 'select'}
                   onDragEnd={(e) => {
@@ -1355,7 +1361,7 @@ export default function DesignCanvas() {
               );
               if (shadowVec.length === 0) return null;
 
-              if (['cylinder', 'tank', 'dish', 'chimney', 'windmill'].includes(obs.type) && obs.center) {
+              if (['cylinder', 'tank', 'dish', 'chimney', 'windmill', 'light'].includes(obs.type) && obs.center) {
                 const pts = calculateCylinderShadow(obs.center.x, obs.center.y, obs.radius || 15, shadowVec);
                 if (pts.length === 0) return null;
                 return (
