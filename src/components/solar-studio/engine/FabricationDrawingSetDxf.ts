@@ -16,7 +16,8 @@
 import { DxfWriter } from './DxfWriter';
 import { sectionOutline } from './SvgDraw';
 import { deriveFabricationParts, type FabricationPart } from './fabricationParts';
-import { STRUCT_NAME, STRUCT_ABBR, ROOF_TYPES, type FabDrawingMeta, type FabDrawingSubject } from './FabricationDrawingSet';
+import { STRUCT_NAME, STRUCT_ABBR, planGrid, elevationBent, purlinCount, labelize } from './fabricationGeometry';
+import type { FabDrawingMeta, FabDrawingSubject } from './FabricationDrawingSet';
 import type { StructuralAssembly, MountingConfig, ModuleSpec, DesignSubArray } from '../store/types';
 
 // AutoCAD Color Index layers the in-app editor renders and lists.
@@ -124,23 +125,8 @@ type Place = (w: number, h: number, title: string, draw: () => void) => void;
 // ── GA: plan + elevation ─────────────────────────────────────────────────────
 
 function drawGeneralArrangement(pen: Pen, ctx: Ctx, place: Place) {
-  const portrait = ctx.subArray.orientation !== 'landscape';
-  const mw = portrait ? ctx.moduleSpec.widthMm : ctx.moduleSpec.lengthMm;
-  const mh = portrait ? ctx.moduleSpec.lengthMm : ctx.moduleSpec.widthMm;
-  const gap = 20;
-  const cols = maxIdx(ctx.subArray.modules.map(m => m.col)) + 1;
-  const rows = maxIdx(ctx.subArray.modules.map(m => m.row)) + 1;
-  const planW = cols * mw + (cols - 1) * gap;
-  const planH = rows * mh + (rows - 1) * gap;
-
-  // elevation geometry (mm)
-  const tilt = ctx.config.tilt * Math.PI / 180;
-  const depthMm = (ctx.config.tableHeightM || rows * (mh / 1000 + 0.02)) * 1000;
-  const runMm = depthMm * Math.cos(tilt);
-  const clearMm = ctx.config.groundClearanceM * 1000;
-  const riseMm = depthMm * Math.sin(tilt);
-  const isRoof = ROOF_TYPES.includes(ctx.config.structureType);
-  const embedMm = isRoof ? 0 : Math.max(0.6, ctx.config.foundationDepthM || 1.2) * 1000;
+  const { mw, mh, gap, cols, rows, totalW: planW, totalH: planH, present } = planGrid(ctx.subArray, ctx.moduleSpec);
+  const { runMm, riseMm, clearMm, embedMm, isRoof } = elevationBent(ctx.config, rows, mh);
 
   const margin = 500;
   const strip = 260;
@@ -153,7 +139,6 @@ function drawGeneralArrangement(pen: Pen, ctx: Ctx, place: Place) {
   place(w, h, 'GENERAL ARRANGEMENT', () => {
     const topPlan = strip + 500;
     // PLAN — module grid.
-    const present = new Set(ctx.subArray.modules.map(m => `${m.row}:${m.col}`));
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
       if (!present.has(`${r}:${c}`)) continue;
       const x = margin + c * (mw + gap), y = topPlan + r * (mh + gap);
@@ -224,13 +209,11 @@ function drawConnections(pen: Pen, ctx: Ctx, place: Place) {
 // ── Module / purlin arrangement ──────────────────────────────────────────────
 
 function drawArrangement(pen: Pen, ctx: Ctx, place: Place) {
-  const portrait = ctx.subArray.orientation !== 'landscape';
-  const mw = portrait ? ctx.moduleSpec.widthMm : ctx.moduleSpec.lengthMm;
-  const mh = portrait ? ctx.moduleSpec.lengthMm : ctx.moduleSpec.widthMm;
-  const gap = 20;
-  const cols = Math.min(6, maxIdx(ctx.subArray.modules.map(m => m.col)) + 1);
+  const grid = planGrid(ctx.subArray, ctx.moduleSpec);
+  const { mw, mh, gap } = grid;
+  const cols = Math.min(6, grid.cols);
   const totalW = cols * mw + (cols - 1) * gap;
-  const nPurlins = ctx.config.structureType === 'flush_roof' ? 2 : 3;
+  const nPurlins = purlinCount(ctx.config.structureType);
   const margin = 600, strip = 260, txt = Math.max(90, totalW / 40);
   const w = totalW + margin * 2 + 900;
   const h = strip + mh + 1400;
@@ -333,7 +316,7 @@ export function exportFabricationDrawingSetDxf(
   subArray: DesignSubArray,
   meta: FabDrawingMeta = {},
 ): string {
-  const dxf = new DxfWriter();
+  const dxf = new DxfWriter(4); // 4 = millimetres (fabrication drawings)
   for (const [name, color] of LAYERS) dxf.addLayer(name, color);
   drawSet(dxf, makeCtx({ assembly, config, moduleSpec, subArray }, meta), 0, 0);
   return dxf.toDxf();
@@ -341,7 +324,7 @@ export function exportFabricationDrawingSetDxf(
 
 /** One DXF covering every sub-array, tiled in adjacent columns of model space. */
 export function exportFabricationDrawingSetDxfForAll(subjects: FabDrawingSubject[], meta: FabDrawingMeta = {}): string {
-  const dxf = new DxfWriter();
+  const dxf = new DxfWriter(4); // 4 = millimetres (fabrication drawings)
   for (const [name, color] of LAYERS) dxf.addLayer(name, color);
   let originX = 0;
   for (const s of subjects) {
@@ -357,7 +340,5 @@ export function exportFabricationDrawingSetDxfForAll(subjects: FabDrawingSubject
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
-function maxIdx(a: number[]): number { return a.length ? Math.max(...a) : 0; }
-function labelize(s: string | undefined): string { return String(s ?? '').replace(/_/g, ' '); }
 function round(n: number): number { return Math.round(n * 100) / 100; }
 function clip(s: string, n: number): string { return s.length > n ? s.slice(0, n - 1) + '…' : s; }

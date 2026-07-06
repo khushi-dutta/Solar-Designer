@@ -28,6 +28,11 @@ export class DxfWriter {
   private entities: string[] = [];
   private min: Pt = { x: Infinity, y: Infinity };
   private max: Pt = { x: -Infinity, y: -Infinity };
+  /** $INSUNITS code — 6 = metres (default, layout exports), 4 = millimetres
+   *  (fabrication drawings). Only affects scale interpretation in external CAD. */
+  private unitsCode: number;
+
+  constructor(unitsCode = 6) { this.unitsCode = unitsCode; }
 
   addLayer(name: string, color: number): this {
     if (!this.layers.some(l => l.name === name)) this.layers.push({ name, color });
@@ -126,7 +131,7 @@ export class DxfWriter {
     // HEADER — drawing extents so the viewer zooms to fit.
     w(0, 'SECTION'); w(2, 'HEADER');
     w(9, '$ACADVER'); w(1, 'AC1009');
-    w(9, '$INSUNITS'); w(70, 6); // 6 = metres
+    w(9, '$INSUNITS'); w(70, this.unitsCode); // 6 = metres, 4 = millimetres
     w(9, '$EXTMIN'); w(10, minX); w(20, minY); w(30, 0);
     w(9, '$EXTMAX'); w(10, maxX); w(20, maxY); w(30, 0);
     w(0, 'ENDSEC');
