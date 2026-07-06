@@ -27,6 +27,9 @@ import { calculateStringWireLength3D } from '../engine/WireRoutingEngine';
 import { generateStructure, resolveMountingConfig } from '../engine/MountingStructureEngine';
 import { DEFAULT_COMPONENT_CONFIG, C_CHANNEL_PRESETS, HAT_CHANNEL_PRESETS, SHS_PRESETS, CHS_PRESETS, L_ANGLE_PRESETS } from '../engine/StandardPresets';
 import { generateUnifiedProjectBOM } from '../engine/UnifiedBOMEngine';
+import { exportLayoutDxf } from '../engine/LayoutDxfExport';
+import { exportDrawingSetDxf } from '../engine/DrawingSetDxf';
+import { buildCalcReportHtml, openPrintableReport } from '../engine/StructuralCalcReport';
 
 import SunPathPanel from './SunPathPanel';
 import EnergyCalculationPanel from './EnergyCalculationPanel';
@@ -183,6 +186,7 @@ function DesignSummary() {
         const spec = INVERTER_DATABASE.find(s => s.id === inv.inverterSpecId);
         return spec ? sum + spec.capacityKw * (inv.quantity || 1) : sum;
       }, 0) || null,
+      measuredResource: store.weatherData.measuredResource,
       ...energyOptionsToYield(store.energyOptions),
     });
 
@@ -194,8 +198,9 @@ function DesignSummary() {
       year1Generation: y.annualKwh,
       lifetimeGeneration: y.lifetimeGeneration,
       specificYield: y.specificYield,
+      exceedance: y.exceedance,
     };
-  }, [totalModules, store.subArrays, effectiveInverters, store.latitude, store.solarAccess, store.solarAccessRun, store.weatherData.monthlyClearness, store.weatherData.monthlyTempC, store.weatherData.albedo, store.energyOptions]);
+  }, [totalModules, store.subArrays, effectiveInverters, store.latitude, store.solarAccess, store.solarAccessRun, store.weatherData.monthlyClearness, store.weatherData.monthlyTempC, store.weatherData.albedo, store.weatherData.measuredResource, store.energyOptions]);
 
   return (
     <div className="studio-right-panel">
@@ -205,6 +210,14 @@ function DesignSummary() {
           <button className="panel-btn" style={{ gridColumn: 'span 2', background: '#3b82f6', color: '#fff', border: 'none', marginBottom: 4 }}
             onClick={() => exportGlobalBOMCsv(store)}>
             Download Full Project BOM (CSV)
+          </button>
+          <button className="panel-btn" style={{ gridColumn: 'span 2', background: '#0e7490', color: '#fff', border: 'none', marginBottom: 4 }}
+            onClick={() => exportLayoutDxfFile(store, false)}>
+            Download Layout Plan (DXF)
+          </button>
+          <button className="panel-btn" style={{ gridColumn: 'span 2', background: '#0369a1', color: '#fff', border: 'none', marginBottom: 4 }}
+            onClick={() => exportLayoutDxfFile(store, true)}>
+            Download Drawing Set — Plan + Elevation + Section (DXF)
           </button>
           <div className="stat-card">
             <div className="stat-value" style={{ color: '#f8fafc' }}>{totalModules}</div>
@@ -473,9 +486,10 @@ function RoofPanel({ roof }: { roof: DesignRoof }) {
       orientation: settings?.orientation || 'portrait', 
       tiltDeg: settings?.tilt ?? roof.tilt, 
       azimuthDeg: settings?.azimuth ?? roof.azimuth,
-      rowSpacingPx: rowSpPx, 
+      rowSpacingPx: rowSpPx,
       colSpacingPx: (settings?.horizontalModuleSpacing ?? 0.02) * store.pxPerMeter,
-      tableRows: settings?.arrayRows ?? 2, 
+      vSpacingPx: (settings?.verticalModuleSpacing ?? 0.02) * store.pxPerMeter,
+      tableRows: settings?.arrayRows ?? 2,
       tableCols: settings?.arrayColumns ?? 3, 
       tableSpacingPx: (settings?.tableSpacing ?? 0.5) * store.pxPerMeter,
       obstructionBufferPx: 0.1 * store.pxPerMeter,
@@ -502,9 +516,10 @@ function RoofPanel({ roof }: { roof: DesignRoof }) {
         tableCols: settings?.arrayColumns ?? 3, 
         vSpacing: settings?.verticalModuleSpacing ?? 0.02, 
         hSpacing: settings?.horizontalModuleSpacing ?? 0.02,
-        tableSpacing: settings?.tableSpacing ?? 0.5, 
-        templateType: roof.templateType, 
+        tableSpacing: settings?.tableSpacing ?? 0.5,
+        templateType: roof.templateType,
         structureType: roof.structureType,
+        autoFilled: true,
       });
     }
   };
@@ -656,7 +671,14 @@ function RoofPanel({ roof }: { roof: DesignRoof }) {
         <div className="panel-field">
           <span className="panel-label">Structure Type</span>
           <select className="panel-select" value={roof.structureType}
-            onChange={e => handleUpdate({ structureType: e.target.value as any })}>
+            onChange={e => {
+              const val = e.target.value as any;
+              const updates: any = { structureType: val };
+              if (val === 'carport' || val === 'bike_shelter') {
+                updates.tilt = 0;
+              }
+              handleUpdate(updates);
+            }}>
             <option value="default">Default Roof</option>
             <option value="carport">Carport Canopy (3.0m)</option>
             <option value="bike_shelter">Bike Shelter (2.3m)</option>
@@ -1295,14 +1317,20 @@ function MountingStructurePanel({ subArray }: { subArray: DesignSubArray }) {
   const spec = MODULE_DATABASE.find(m => m.id === subArray.moduleSpecId);
   const siteLat = store.locationData?.lat ?? store.projectOrigin?.lat ?? store.latitude;
   const siteLng = store.locationData?.lng ?? store.projectOrigin?.lng;
-  const config = resolveMountingConfig(subArray, { lat: siteLat, lng: siteLng });
-  const fallbackBOM = useMemo(() => {
+  // Pass the parent roof so the displayed config matches what the BOM engine
+  // resolves (carport/bike-shelter roofs force the flush_roof structure type).
+  const parentRoof = store.roofs.find((r: any) => r.id === subArray.roofId);
+  const config = resolveMountingConfig(subArray, { lat: siteLat, lng: siteLng }, parentRoof);
+  const assembly = useMemo(() => {
     const roof = store.roofs.find(r => r.id === subArray.roofId);
-    if (!spec) return [];
+    if (!spec) return null;
     const baseElevationM = roof ? (roof.baseHeight || 0) + (roof.height || 3) + 0.2 : 0;
-    return generateStructure({ subArray, moduleSpec: spec, pxPerMeter: store.pxPerMeter, baseElevationM, siteLat, siteLng }).bom;
-  }, [spec, store.roofs, store.pxPerMeter, subArray, siteLat, siteLng]);
-  const bom = store.bomResults[subArray.id] || fallbackBOM;
+    const terrain = store.siteTerrain?.slopePercent > 0 ? store.siteTerrain : undefined;
+    const terrainSampler = store.demSurface ? (x: number, z: number) => store.demSurface.elevationAt(x, z) : undefined;
+    return generateStructure({ subArray, moduleSpec: spec, pxPerMeter: store.pxPerMeter, baseElevationM, siteLat, siteLng, roof, terrain, terrainSampler });
+  }, [spec, store.roofs, store.pxPerMeter, subArray, siteLat, siteLng, store.siteTerrain, store.demSurface]);
+  const bom = store.bomResults[subArray.id] || assembly?.bom || [];
+  const structReport = assembly?.structuralReport;
 
   const updateConfig = (updates: Partial<MountingConfig>) => {
     store.setSubArrayMounting(subArray.id, updates);
@@ -1319,9 +1347,6 @@ function MountingStructurePanel({ subArray }: { subArray: DesignSubArray }) {
   };
 
   const groupedBOM = groupBOM(bom);
-
-  // ─── Pull the parent roof to determine context ────────────────────────────────
-  const parentRoof = store.roofs.find((r: any) => r.id === subArray.roofId);
 
   // Derive the effective "surface type" from the roof:
   //   - roofShape === 'gable' OR templateType === 'roof_mount'  → pitched
@@ -1403,6 +1428,82 @@ function MountingStructurePanel({ subArray }: { subArray: DesignSubArray }) {
             from {store.weatherData.windZoneReference} (site location)
           </div>
         )}
+        {structReport && (
+          <>
+            <div className="panel-field-row">
+              <span className="panel-label">Design Vz / pz</span>
+              <span style={{ fontSize: 11, color: '#e5e5e5' }}>
+                {structReport.designWindSpeedMs} m/s · {(structReport.designWindPressurePa / 1000).toFixed(2)} kPa
+              </span>
+            </div>
+            <div style={{ fontSize: 10, color: '#737373', paddingLeft: 2 }}>
+              k1={structReport.k1} · k2={structReport.k2.toFixed(2)} · k3={structReport.k3} · Cp={structReport.cpNet}
+            </div>
+            <div className="panel-field-row">
+              <span className="panel-label">Uplift / support</span>
+              <span style={{ fontSize: 11, color: '#e5e5e5' }}>{structReport.upliftPerSupportKN} kN</span>
+            </div>
+            {structReport.seismic && (
+              <>
+                <div className="panel-field-row">
+                  <span className="panel-label">Seismic (IS 1893)</span>
+                  <span style={{ fontSize: 11, color: '#e5e5e5' }}>
+                    Zone {structReport.seismic.zone} · Ah={structReport.seismic.Ah}
+                  </span>
+                </div>
+                <div className="panel-field-row">
+                  <span className="panel-label">Governing lateral</span>
+                  <span style={{ fontSize: 11, fontWeight: 600, color: structReport.seismic.governs === 'seismic' ? '#f59e0b' : '#4ade80' }}>
+                    {structReport.seismic.governs.toUpperCase()}
+                  </span>
+                </div>
+              </>
+            )}
+
+            <div className="panel-section-title" style={{ marginTop: 12 }}>Member Checks (IS 800)</div>
+            {structReport.checks.map((c, i) => (
+              <div key={i} className="panel-field-row" style={{ alignItems: 'center' }}>
+                <span className="panel-label" style={{ textTransform: 'capitalize' }}>
+                  {c.role} · {c.check}{c.upsized ? ' ↑' : ''}
+                </span>
+                <span style={{
+                  fontSize: 11, fontWeight: 600,
+                  color: c.status === 'PASS' ? '#4ade80' : '#ef4444',
+                }}>
+                  {Math.round(c.utilization * 100)}% {c.status}
+                </span>
+              </div>
+            ))}
+            {structReport.terrain && (
+              <>
+                <div className="panel-section-title" style={{ marginTop: 12 }}>Terrain (Pile Schedule)</div>
+                <div className="panel-field-row">
+                  <span className="panel-label">Slope</span>
+                  <span style={{ fontSize: 11, color: '#e5e5e5' }}>{structReport.terrain.slopePercent}% @ {structReport.terrain.slopeAzimuthDeg}°</span>
+                </div>
+                <div className="panel-field-row">
+                  <span className="panel-label">Pile length</span>
+                  <span style={{ fontSize: 11, color: '#e5e5e5' }}>{structReport.terrain.minPileLengthM}–{structReport.terrain.maxPileLengthM}m (avg {structReport.terrain.avgPileLengthM})</span>
+                </div>
+                <div className="panel-field-row">
+                  <span className="panel-label">Cut/fill est.</span>
+                  <span style={{ fontSize: 11, color: '#e5e5e5' }}>{structReport.terrain.cutFillVolumeM3} m³</span>
+                </div>
+              </>
+            )}
+            {structReport.notes.map((n, i) => (
+              <div key={i} style={{ fontSize: 10, color: '#f59e0b', paddingLeft: 2, marginTop: 4 }}>⚠ {n}</div>
+            ))}
+            <button className="panel-btn" style={{ width: '100%', marginTop: 10, background: '#0e7490', color: '#fff', border: 'none' }}
+              onClick={() => openPrintableReport(buildCalcReportHtml(structReport, {
+                projectName: store.projectConfig?.name,
+                location: store.weatherData.windZoneReference || undefined,
+                structureType: config.structureType,
+              }))}>
+              🖨 Print Calculation Report (PDF)
+            </button>
+          </>
+        )}
 
         <div className="panel-section-title" style={{ marginTop: 12 }}>Geometry</div>
         <NumberField label="Tilt (deg)" value={config.tilt} min={0} max={90} step={1}
@@ -1432,6 +1533,37 @@ function MountingStructurePanel({ subArray }: { subArray: DesignSubArray }) {
         </div>
         <NumberField label="Depth (m)" value={config.foundationDepthM} min={0} step={0.1}
           onChange={foundationDepthM => updateConfig({ foundationDepthM })} />
+        {['fixed_tilt_single', 'fixed_tilt_double', 'east_west', 'sat_single_axis'].includes(config.structureType) && (
+          <>
+            {store.demInfo ? (
+              <div className="panel-field-row" style={{ alignItems: 'center' }}>
+                <span className="panel-label">DEM surface</span>
+                <span style={{ fontSize: 11, color: '#4ade80' }}>
+                  {store.demInfo.sampleCount} pts · {store.demInfo.reliefM}m
+                  <button onClick={() => store.clearDEM()} style={{ marginLeft: 6, background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', fontSize: 11 }}>✕</button>
+                </span>
+              </div>
+            ) : (
+              <>
+                <NumberField label="Site slope (%)" value={store.siteTerrain.slopePercent} min={0} max={40} step={0.5}
+                  onChange={slopePercent => store.setSiteTerrain({ slopePercent })} />
+                {store.siteTerrain.slopePercent > 0 && (
+                  <NumberField label="Slope dir (°)" value={store.siteTerrain.slopeAzimuthDeg} min={0} max={360} step={5}
+                    onChange={slopeAzimuthDeg => store.setSiteTerrain({ slopeAzimuthDeg })} />
+                )}
+              </>
+            )}
+            <label className="panel-btn" style={{ display: 'block', textAlign: 'center', cursor: 'pointer', marginTop: 6, fontSize: 11 }}>
+              {store.demInfo ? 'Replace' : 'Import'} DEM / elevation CSV
+              <input type="file" accept=".csv,.txt,.xyz" style={{ display: 'none' }}
+                onChange={async e => {
+                  const f = e.target.files?.[0];
+                  if (f) { const r = store.importDEM(await f.text(), f.name); if (!r.ok) alert(r.message); }
+                  e.target.value = '';
+                }} />
+            </label>
+          </>
+        )}
 
         <div className="panel-section-title" style={{ marginTop: 12 }}>Profiles & Components</div>
         {Object.entries(DEFAULT_COMPONENT_CONFIG[config.structureType] || {}).map(([role, defaultConf]) => {
@@ -1594,6 +1726,53 @@ function exportBOMCsv(subArrayId: string, bom: BOMItem[]) {
 
 function csvEscape(value: string): string {
   return `"${value.replace(/"/g, '""')}"`;
+}
+
+function exportLayoutDxfFile(store: any, fullSet: boolean) {
+  try {
+    const systemKwp = store.subArrays.reduce((sum: number, sa: any) => {
+      const spec = MODULE_DATABASE.find(m => m.id === sa.moduleSpecId);
+      return spec ? sum + (sa.modules.length * spec.wattage) / 1000 : sum;
+    }, 0);
+    const baseOpts = {
+      pxPerMeter: store.pxPerMeter || 25,
+      projectName: store.projectConfig?.name,
+      systemKwp,
+      getModuleSpec: (id: string) => MODULE_DATABASE.find(m => m.id === id),
+    };
+
+    let dxf: string;
+    if (fullSet) {
+      // Derive representative mounting geometry from the first subarray.
+      const sa = store.subArrays[0];
+      const spec = sa ? MODULE_DATABASE.find(m => m.id === sa.moduleSpecId) : null;
+      const cfg = sa ? resolveMountingConfig(sa, { lat: store.latitude }, store.roofs.find((r: any) => r.id === sa.roofId)) : null;
+      const modLenM = spec ? spec.lengthMm / 1000 : 2.278;
+      const rows = sa?.tableRows || 2;
+      dxf = exportDrawingSetDxf(store, {
+        ...baseOpts,
+        tiltDeg: cfg?.tilt ?? sa?.tilt ?? 15,
+        groundClearanceM: cfg?.groundClearanceM ?? 0.8,
+        moduleLengthM: modLenM,
+        tableDepthM: rows * (modLenM + 0.02),
+        structureType: cfg?.structureType ?? 'fixed_tilt_double',
+        embedmentM: cfg?.foundationDepthM,
+      });
+    } else {
+      dxf = exportLayoutDxf(store, baseOpts);
+    }
+
+    const blob = new Blob([dxf], { type: 'application/dxf' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fullSet ? 'solar-drawing-set.dxf' : 'solar-layout-GA.dxf';
+    link.click();
+    URL.revokeObjectURL(url);
+  } catch (e: any) {
+    alert('Error generating DXF: ' + e.message);
+    console.error(e);
+  }
 }
 
 function exportGlobalBOMCsv(store: any) {

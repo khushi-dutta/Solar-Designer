@@ -14,7 +14,7 @@
 
 import type { BOMItem } from '../store/types';
 import { MODULE_DATABASE, INVERTER_DATABASE, getEffectiveInverters, getBestInverterForSystem } from '../store/designStore';
-import { calculateStringWireLength3D } from './WireRoutingEngine';
+import { calculateStringWireLength3D, calculateAcCableRoute3D } from './WireRoutingEngine';
 import { generateStructure, resolveMountingConfig, generateBOM } from './MountingStructureEngine';
 import { generateSLDConfiguration } from '../../../utils/sld-calculator';
 
@@ -252,9 +252,18 @@ export function generateUnifiedProjectBOM(store: any): BOMItem[] {
     }
 
     // ─── 5. BOS — AC Wiring ────────────────────────────────────────────────────
+    // AC run lengths are measured from the actual inverter positions on the
+    // canvas (run to nearest wall + vertical drop + meter-room allowance)
+    // instead of the previous fixed 35m estimate. Falls back to estimates
+    // when no inverters are placed on the canvas yet.
     if (sldConfig.acCables) {
+      const acRoute = calculateAcCableRoute3D(store);
+      const measuredGridRunM = acRoute.totalM > 0 ? acRoute.totalM : 35;
+      const routeNote = acRoute.totalM > 0 ? acRoute.note : 'Estimated (no inverter positions placed yet)';
       for (const acCable of sldConfig.acCables) {
-        const len = acCable.location.includes('Inverter to') ? invCount * 6 : 35;
+        const isInverterTail = acCable.location.includes('Inverter to');
+        // Inverter→ACDB: short tail, ACDB mounted adjacent to each inverter.
+        const len = isInverterTail ? invCount * 3 : round(measuredGridRunM);
         const isArmoured = acCable.cableSize.toLowerCase().includes('armoured') || systemKw > 10;
         const unitWt = acCable.cableSize.includes('25') ? 0.65 : acCable.cableSize.includes('16') ? 0.45 : acCable.cableSize.includes('10') ? 0.30 : 0.20;
         items.push({
@@ -265,7 +274,7 @@ export function generateUnifiedProjectBOM(store: any): BOMItem[] {
           quantity: len,
           unitWeightKg: unitWt,
           totalWeightKg: round(len * unitWt),
-          notes: `Sized for max voltage drop < ${acCable.voltageDrop || 1}% per IS 8130 / IEC 60228.`
+          notes: `Sized for max voltage drop < ${acCable.voltageDrop || 1}% per IS 8130 / IEC 60228. ${isInverterTail ? 'ACDB adjacent to inverter (3m tail each).' : routeNote}.`
         });
       }
     }
@@ -337,19 +346,31 @@ export function generateUnifiedProjectBOM(store: any): BOMItem[] {
 
   // ─── 7. Mounting Structure (Aggregated from Subarrays) ───────────────────────
   const structMap = new Map<string, BOMItem>();
+  // A carport/bike-shelter canopy belongs to the roof, not to each subarray —
+  // when several subarrays share one such roof, only compute its columns/
+  // rafters/foundations once (otherwise they'd be duplicated per subarray).
+  const canopyRoofsDone = new Set<string>();
   for (const sa of store.subArrays) {
     const siteLat = (store.locationData?.lat ?? store.projectOrigin?.lat ?? store.latitude) || 28.6;
     const siteLng = (store.locationData?.lng ?? store.projectOrigin?.lng) || 77.2;
-    const config = resolveMountingConfig(sa, { lat: siteLat, lng: siteLng });
+    const roof = store.roofs.find((r: any) => r.id === sa.roofId);
+    const config = resolveMountingConfig(sa, { lat: siteLat, lng: siteLng }, roof);
     const draft = generateStructure({
       subArray: sa,
       moduleSpec: MODULE_DATABASE.find((m: any) => m.id === sa.moduleSpecId) || primaryModuleSpec,
       pxPerMeter: store.pxPerMeter || 25,
-      baseElevationM: store.roofs.find((r: any) => r.id === sa.roofId)?.baseHeight || 3,
+      baseElevationM: roof?.baseHeight || 3,
       siteLat,
       siteLng,
+      roof,
+      terrain: store.siteTerrain?.slopePercent > 0 ? store.siteTerrain : undefined,
+      terrainSampler: store.demSurface ? (x: number, z: number) => store.demSurface.elevationAt(x, z) : undefined,
     });
-    const subBom = generateBOM(draft, sa, config);
+    const skipCanopy = !!roof && canopyRoofsDone.has(roof.id);
+    const subBom = generateBOM(draft, sa, config, roof, { pxPerMeter: store.pxPerMeter || 25 }, { skipCanopy });
+    if (roof && (roof.structureType === 'carport' || roof.structureType === 'bike_shelter')) {
+      canopyRoofsDone.add(roof.id);
+    }
 
     for (const item of subBom) {
       const key = `${item.category}|${item.description}`;
@@ -360,6 +381,51 @@ export function generateUnifiedProjectBOM(store: any): BOMItem[] {
         prev.quantity = round(prev.quantity + item.quantity);
         if (prev.totalWeightKg !== undefined && item.totalWeightKg !== undefined) {
           prev.totalWeightKg = round(prev.totalWeightKg + item.totalWeightKg);
+        }
+      }
+    }
+  }
+
+  // ─── 7B. Standalone Carport & Bike Shelter Canopy Structures ─────────────────
+  for (const r of (store.roofs || [])) {
+    if ((r.structureType === 'carport' || r.structureType === 'bike_shelter') && !store.subArrays.some((sa: any) => sa.roofId === r.id)) {
+      const isBike = r.structureType === 'bike_shelter';
+      const maxSpan = isBike ? 3.5 : 5.0;
+      let totalPillars = 0;
+      let totalPerimeterSpanM = 0;
+
+      if (r.vertices && r.vertices.length > 0) {
+        const n = r.vertices.length;
+        const px = store.pxPerMeter || 25;
+        for (let i = 0; i < n; i++) {
+          const v1 = r.vertices[i];
+          const v2 = r.vertices[(i + 1) % n];
+          const dist = Math.hypot(v2.x - v1.x, v2.y - v1.y) / px;
+          totalPerimeterSpanM += dist;
+          totalPillars += Math.max(1, Math.floor(dist / maxSpan));
+        }
+      } else {
+        totalPillars = isBike ? 4 : 6;
+        totalPerimeterSpanM = isBike ? 14 : 24;
+      }
+
+      const h = (r.baseHeight || (isBike ? 2.3 : 3.0)) + (r.height || 0.2);
+      const totalPillarLengthM = totalPillars * h;
+
+      const itemsToAdd: BOMItem[] = [
+        { category: 'structural', description: isBike ? 'Bike Shelter Support Columns (Galvanized Steel, 160mm)' : 'Carport Support Columns (Heavy Galvanized Steel, 280mm)', unit: 'm', quantity: round(totalPillarLengthM), totalWeightKg: round(totalPillarLengthM * (isBike ? 18 : 30)), notes: `${totalPillars} columns (@ ~${round(h)}m height)`, make: 'Standard OEM Steel / Tata Structura' },
+        { category: 'structural', description: isBike ? 'Bike Shelter Main Rafters & Beams (100x120mm Steel)' : 'Carport Main Rafters & Under-Beams (200x240mm Steel)', unit: 'm', quantity: round(totalPerimeterSpanM), totalWeightKg: round(totalPerimeterSpanM * (isBike ? 15 : 28)), notes: `Canopy perimeter & primary framing`, make: 'Standard OEM Steel / Tata Structura' },
+        { category: 'foundation', description: isBike ? 'Bike Shelter Foundation Pedestals (350x300mm Concrete)' : 'Carport Reinforced Concrete Foundations / Pedestals (600x300mm)', unit: 'pcs', quantity: totalPillars, totalWeightKg: round(totalPillars * (isBike ? 65 : 180)), notes: `1 reinforced concrete pedestal per column`, make: 'On-site Civil Construction / M25 Concrete' },
+        { category: 'fasteners', description: isBike ? 'M12x150mm Anchor Bolt Sets (Base Plate)' : 'M16x200mm Heavy Duty Anchor Bolt Sets (Column Base)', unit: 'pcs', quantity: totalPillars * 4, totalWeightKg: round(totalPillars * 4 * 0.4), notes: `4 anchor bolts per column base plate`, make: 'Standard OEM High Tensile / Hilti' }
+      ];
+
+      for (const item of itemsToAdd) {
+        const key = `${item.category}|${item.description}`;
+        if (!structMap.has(key)) structMap.set(key, item);
+        else {
+          const prev = structMap.get(key)!;
+          prev.quantity = round(prev.quantity + item.quantity);
+          if (prev.totalWeightKg !== undefined && item.totalWeightKg !== undefined) prev.totalWeightKg = round(prev.totalWeightKg + item.totalWeightKg);
         }
       }
     }

@@ -96,3 +96,60 @@ export function calculateStringWireLength3D(
 
   return Math.round(totalDistance * 10) / 10; // Round to 1 decimal place
 }
+
+// ─── AC cable routing (measured from layout) ─────────────────────────────────
+
+function distToSegmentPx(p: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy;
+  const t = lenSq > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq)) : 0;
+  const cx = a.x + t * dx;
+  const cy = a.y + t * dy;
+  return Math.hypot(p.x - cx, p.y - cy);
+}
+
+export interface AcRouteResult {
+  /** Total ACDB→grid-interface cable length across all inverters (m). */
+  totalM: number;
+  /** Per-inverter measured run (m). */
+  perInverterM: number[];
+  note: string;
+}
+
+/**
+ * Measures the AC output cable run for each inverter from its actual canvas
+ * position: horizontal run to the nearest wall of the roof it sits on
+ * (the cable drop point), the vertical drop from the roof elevation, plus a
+ * fixed 6 m meter-room allowance, with 15% installation slack. Inverters on
+ * the ground get a short 3 m horizontal tail instead of a wall run.
+ */
+export function calculateAcCableRoute3D(store: any): AcRouteResult {
+  const px = store.pxPerMeter || 25;
+  const perInverterM: number[] = [];
+
+  for (const inv of store.inverters || []) {
+    const pt = { x: inv.x, y: inv.y };
+    const elevM = getElevationAtPoint(inv.x, inv.y, store.roofs || []);
+    const roof = (store.roofs || []).find((r: any) => r.vertices && r.vertices.length >= 3 && isPointInPolygon(pt, r.vertices));
+
+    let horizM = 3; // ground-mounted inverter: short tail to the cable trench
+    if (roof) {
+      let bestPx = Infinity;
+      const n = roof.vertices.length;
+      for (let i = 0; i < n; i++) {
+        bestPx = Math.min(bestPx, distToSegmentPx(pt, roof.vertices[i], roof.vertices[(i + 1) % n]));
+      }
+      horizM = bestPx / px;
+    }
+
+    const run = horizM * 1.1 + elevM + 6; // wall run + vertical drop + meter room
+    perInverterM.push(Math.round(run * 1.15 * 10) / 10);
+  }
+
+  return {
+    totalM: Math.round(perInverterM.reduce((s, x) => s + x, 0) * 10) / 10,
+    perInverterM,
+    note: 'Measured from inverter positions: run to nearest wall + vertical drop + 6m meter-room allowance, +15% slack',
+  };
+}

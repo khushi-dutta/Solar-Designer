@@ -12,6 +12,7 @@
 // =============================================================================
 
 import { calculateEnergyYield, indiaMonthlySoilingLossPct } from './EnergyYield';
+import { computeExceedance, type ExceedanceResult } from './YieldUncertainty';
 import type { DesignSubArray, ModuleSpec } from '../store/types';
 
 /** Advanced energy-model toggles as stored on the design (see store energyOptions). */
@@ -76,6 +77,12 @@ export interface SystemYieldInput {
    * "treat modules as bifacial" toggle). Null/undefined → use the spec value.
    */
   bifacialityOverride?: number | null;
+  /**
+   * True when the yield is driven by an imported measured/TMY resource dataset
+   * (tightens the resource uncertainty terms for the P50/P90 band). Defaults to
+   * false (satellite climatology).
+   */
+  measuredResource?: boolean;
 }
 
 export interface SystemYieldResult {
@@ -98,6 +105,12 @@ export interface SystemYieldResult {
    * consumption has been entered, so callers can show "—" instead of a guess.
    */
   energyOffsetPct: number | null;
+  /**
+   * P50/P75/P90/P99 exceedance band for the year-1 annual generation. The P50
+   * equals `annualKwh`. Uses a tighter uncertainty budget when the resource is
+   * an imported measured/TMY dataset.
+   */
+  exceedance: ExceedanceResult;
 }
 
 /**
@@ -139,6 +152,7 @@ export function aggregateSystemYield(input: SystemYieldInput): SystemYieldResult
     horizonProfile,
     monthlySoilingLossPct,
     bifacialityOverride,
+    measuredResource,
   } = input;
 
   let annualKwh = 0;
@@ -215,6 +229,8 @@ export function aggregateSystemYield(input: SystemYieldInput): SystemYieldResult
     ? Math.round((1 - annualKwh / unclippedAnnualKwh) * 1000) / 10
     : 0;
 
+  const exceedance = computeExceedance(annualKwh, !!measuredResource);
+
   return {
     annualKwh,
     monthlyKwh,
@@ -224,5 +240,6 @@ export function aggregateSystemYield(input: SystemYieldInput): SystemYieldResult
     performanceRatio,
     clippingLossPct,
     energyOffsetPct,
+    exceedance,
   };
 }

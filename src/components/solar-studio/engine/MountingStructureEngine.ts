@@ -19,6 +19,8 @@ import { DEFAULT_MOUNTING_CONFIGS } from '../store/types';
 import type { ProfileConfig } from '../store/types';
 import { DEFAULT_COMPONENT_CONFIG, getProfileWidthHeight, MATERIAL_DENSITIES_KG_M3 } from './StandardPresets';
 import { resolveWindZone, type WindZone } from './IndiaWindZones';
+import { runStructuralDesign, requiredFoundationDepthM, requiredBallastKgPerSupport } from './StructuralDesignEngine';
+import { computePileSchedule, type TerrainModel } from './TerrainModel';
 
 
 const DEG = Math.PI / 180;
@@ -33,6 +35,12 @@ export interface StructureGenerationInput {
   siteLat?: number;
   /** Site longitude (deg). See siteLat. */
   siteLng?: number;
+  /** Optional parent roof object for canopy structural calculations */
+  roof?: any;
+  /** Optional site terrain slope for ground-mount pile scheduling. */
+  terrain?: TerrainModel;
+  /** Optional real DEM/TIN elevation sampler (overrides the planar slope). */
+  terrainSampler?: (x: number, z: number) => number;
 }
 
 type Vec3 = [number, number, number];
@@ -63,9 +71,11 @@ const MEMBER_LABELS: Record<StructuralMemberType, string> = {
 export function resolveMountingConfig(
   subArray: DesignSubArray,
   site?: { lat?: number; lng?: number },
+  roof?: any
 ): MountingConfig {
+  const isCanopy = roof?.structureType === 'carport' || roof?.structureType === 'bike_shelter' || subArray.structureType === 'carport' || subArray.structureType === 'bike_shelter';
   const structureType = subArray.mountingConfig?.structureType
-    ?? structureTypeFromTemplate(subArray.templateType);
+    ?? structureTypeFromTemplate(subArray.templateType, isCanopy ? (roof?.structureType || subArray.structureType) : undefined);
   const defaults = DEFAULT_MOUNTING_CONFIGS[structureType];
 
   // Resolve the real IS 875 wind zone/speed from the site coordinates when
@@ -128,24 +138,60 @@ export function generateStructure(input: StructureGenerationInput): StructuralAs
   const site = (typeof input.siteLat === 'number' && typeof input.siteLng === 'number')
     ? { lat: input.siteLat, lng: input.siteLng }
     : undefined;
-  const config = resolveMountingConfig(input.subArray, site);
+  const config = resolveMountingConfig(input.subArray, site, input.roof);
 
-  // IS 875 Wind Load Validation (Dynamic Structural Sizing).
-  // Use the site's real basic wind speed Vb (m/s) instead of a fixed value.
-  const tableArea = input.subArray.modules.length * (input.moduleSpec.lengthMm/1000) * (input.moduleSpec.widthMm/1000);
-  const Vz = config.basicWindSpeedMs ?? BASIC_WIND_SPEED_BY_ZONE[config.windZone];
-  const pz = 0.6 * Vz * Vz; // Design wind pressure in Pa (N/m2)
-  const windForceKN = (pz * tableArea * 1.3) / 1000; // 1.3 is net pressure coefficient Cp
-  const overturningMomentKNm = windForceKN * (config.groundClearanceM + (input.moduleSpec.lengthMm/2000));
-  
-  if (overturningMomentKNm > 50) {
-      config.columnSectionMm = Math.max(config.columnSectionMm, 100);
-      config.bracingEnabled = true;
-      config.foundationDepthM = Math.max(config.foundationDepthM, 1.2);
-  } else if (overturningMomentKNm > 20) {
-      config.columnSectionMm = Math.max(config.columnSectionMm, 80);
-      config.bracingEnabled = true;
-      config.foundationDepthM = Math.max(config.foundationDepthM, 0.8);
+  // ── IS 875 (Part 3) wind design + IS 800 member capacity checks ────────────
+  // Vz = Vb·k1·k2·k3, tilt-dependent Cp, load combinations, and per-member
+  // bending/deflection/buckling checks with auto-upsizing. The governing
+  // model is one table (tables are structurally independent).
+  if (config.basicWindSpeedMs === undefined) {
+    config.basicWindSpeedMs = BASIC_WIND_SPEED_BY_ZONE[config.windZone];
+  }
+  const modH = input.subArray.orientation === 'landscape'
+    ? input.moduleSpec.widthMm / 1000
+    : input.moduleSpec.lengthMm / 1000;
+  const modW = input.subArray.orientation === 'landscape'
+    ? input.moduleSpec.lengthMm / 1000
+    : input.moduleSpec.widthMm / 1000;
+  const tableHeightM = Math.max(1, input.subArray.tableRows) * (modH + 0.02);
+  const tableWidthM = Math.max(1, input.subArray.tableCols) * (modW + 0.02);
+  const heightAboveGroundM = (input.baseElevationM ?? 0)
+    + config.groundClearanceM
+    + tableHeightM * Math.sin(config.tilt * DEG);
+
+  const design = runStructuralDesign({
+    config,
+    moduleSpec: input.moduleSpec,
+    tableHeightM,
+    tableWidthM,
+    heightAboveGroundM,
+    siteLat: input.siteLat,
+    siteLng: input.siteLng,
+  });
+
+  // Apply auto-upsized sections — explicit user component choices always win.
+  config.components = { ...design.components, ...(config.components || {}) };
+
+  // Keep the legacy columnSectionMm in sync with the checked column profile
+  // (it drives foundation width and the 3D visuals).
+  const columnProfile = design.components['column'];
+  if (columnProfile) {
+    const { widthMm } = getProfileWidthHeight(columnProfile as ProfileConfig);
+    config.columnSectionMm = Math.max(config.columnSectionMm, widthMm);
+  }
+
+  // Foundation embedment from the actual uplift demand (type-aware model).
+  const foundationWidthM = Math.max(0.25, config.columnSectionMm / 500);
+  config.foundationDepthM = requiredFoundationDepthM(
+    design.report.upliftPerSupportKN,
+    config.foundationType,
+    foundationWidthM,
+    config.foundationDepthM,
+  );
+  if (config.foundationType === 'ballast') {
+    design.report.notes.push(
+      `Ballast required: ~${requiredBallastKgPerSupport(design.report.upliftPerSupportKN)} kg per support point to resist ${design.report.upliftPerSupportKN} kN uplift.`,
+    );
   }
 
   const draft = (() => {
@@ -169,9 +215,48 @@ export function generateStructure(input: StructureGenerationInput): StructuralAs
     }
   })();
 
+  // ── Terrain-aware pile schedule (sloped ground mounts) ─────────────────────
+  // Only piled ground-mount structures on a real slope get a reveal schedule;
+  // roof-mounted and flat-terrain arrays keep uniform piles.
+  const GROUND_TYPES = ['fixed_tilt_single', 'fixed_tilt_double', 'east_west', 'sat_single_axis'];
+  const hasPlanarSlope = !!input.terrain && input.terrain.slopePercent > 0;
+  const hasDem = !!input.terrainSampler;
+  let terrainSchedule: ReturnType<typeof computePileSchedule> | undefined;
+  if ((hasPlanarSlope || hasDem)
+      && GROUND_TYPES.includes(config.structureType)
+      && draft.foundations.length > 0) {
+    const positions = draft.foundations.map(f => ({ x: f.positionX, z: f.positionZ }));
+    const originX = positions.reduce((s, p) => s + p.x, 0) / positions.length;
+    const originZ = positions.reduce((s, p) => s + p.z, 0) / positions.length;
+    terrainSchedule = computePileSchedule({
+      positions,
+      originX,
+      originZ,
+      terrain: input.terrain ?? { slopePercent: 0, slopeAzimuthDeg: 0 },
+      minRevealM: config.groundClearanceM,
+      embedmentM: config.foundationDepthM,
+      sampleElevation: input.terrainSampler,
+    });
+    design.report.terrain = {
+      slopePercent: input.terrain?.slopePercent ?? 0,
+      slopeAzimuthDeg: input.terrain?.slopeAzimuthDeg ?? 0,
+      minPileLengthM: terrainSchedule.minLengthM,
+      maxPileLengthM: terrainSchedule.maxLengthM,
+      avgPileLengthM: terrainSchedule.avgLengthM,
+      totalPileLengthM: terrainSchedule.totalLengthM,
+      groundReliefM: terrainSchedule.groundReliefM,
+      cutFillVolumeM3: terrainSchedule.cutFillVolumeM3,
+    };
+    const terrainSrc = hasDem ? 'DEM surface' : `sloped site (${input.terrain?.slopePercent}%)`;
+    design.report.notes.push(
+      `Terrain (${terrainSrc}): piles ${terrainSchedule.minLengthM}–${terrainSchedule.maxLengthM}m (avg ${terrainSchedule.avgLengthM}m), ${terrainSchedule.groundReliefM}m relief across array.`,
+    );
+  }
+
   return {
     ...draft,
-    bom: generateBOM(draft, input.subArray, config),
+    bom: generateBOM(draft, input.subArray, config, input.roof, input, { terrainSchedule }),
+    structuralReport: design.report,
   };
 }
 
@@ -353,7 +438,7 @@ export function generateSingleAxisTracker(input: StructureGenerationInput, confi
   return { members, foundations };
 }
 
-export function generateBOM(draft: AssemblyDraft, subArray: DesignSubArray, config: MountingConfig): BOMItem[] {
+export function generateBOM(draft: AssemblyDraft, subArray: DesignSubArray, config: MountingConfig, roof?: any, input?: any, opts?: { skipCanopy?: boolean; terrainSchedule?: { totalLengthM: number; minLengthM: number; maxLengthM: number; cutFillVolumeM3: number } }): BOMItem[] {
   const memberGroups = new Map<string, { type: StructuralMemberType; material: StructuralMaterial; length: number; weightKg: number; count: number }>();
 
   for (const m of draft.members) {
@@ -363,9 +448,13 @@ export function generateBOM(draft: AssemblyDraft, subArray: DesignSubArray, conf
     if (m.manufacturerKgPerM !== undefined) {
       weightKg = m.manufacturerKgPerM * length;
     } else if (m.profile && m.thicknessMm) {
+      // sectionW for hat_channel already includes both bottom lips (see
+      // getProfileWidthHeight: widthMm = topWidth + 2*bottomLip) — recover
+      // the flat top width so it isn't counted twice in the area formula.
+      const hatTopWidthMm = Math.max(0, m.sectionW * 1000 - 40);
       const area = crossSectionalArea({
         profile: m.profile,
-        dimensionsMm: { width: m.sectionW*1000, height: m.sectionH*1000, topWidth: m.sectionW*1000, bottomLip: 20, diameter: m.sectionW*1000, leg1: m.sectionW*1000, leg2: m.sectionH*1000 },
+        dimensionsMm: { width: m.sectionW*1000, height: m.sectionH*1000, topWidth: m.profile === 'hat_channel' ? hatTopWidthMm : m.sectionW*1000, bottomLip: 20, diameter: m.sectionW*1000, leg1: m.sectionW*1000, leg2: m.sectionH*1000 },
         thicknessMm: m.thicknessMm,
         material: m.material,
         source: 'preset'
@@ -409,9 +498,10 @@ export function generateBOM(draft: AssemblyDraft, subArray: DesignSubArray, conf
   // EXACT HARDWARE MATH
   let midClamps = 0;
   let endClamps = 0;
-  let spliceKits = 0;
-  let boltSets = 0;
 
+  // Group by the actual table each module falls in, then count the *actual*
+  // rows/cols present in that table (a partially-filled table has fewer
+  // clamps than a nominally-full one).
   const grouped = new Map<string, typeof subArray.modules>();
   for (const mod of subArray.modules) {
     const tableR = Math.floor(mod.row / Math.max(subArray.tableRows, 1));
@@ -421,24 +511,35 @@ export function generateBOM(draft: AssemblyDraft, subArray: DesignSubArray, conf
   }
 
   const isTracker = config.structureType === 'sat_single_axis';
-  
-  for (const _modules of grouped.values()) {
-    // Exact clamp math
-    midClamps += 2 * (subArray.tableCols - 1) * subArray.tableRows;
-    endClamps += 4 * subArray.tableRows;
-    
-    // Exact splices
-    const tableW = subArray.tableCols * (subArray.orientation === 'landscape' ? 2 : 1); // rough tableW for splices
-    const railsPerTable = subArray.tableRows * 2;
-    spliceKits += Math.floor(tableW / 4.8) * railsPerTable;
-    
-    // Bolt sets per table (approx intersections)
-    if (!isTracker) {
-       const rafterCount = Math.ceil(tableW / config.legSpacingM) + 1;
-       const colCount = rafterCount * 2; 
-       boltSets += rafterCount * colCount * 4; // Rafter to column
-       boltSets += railsPerTable * rafterCount * 2; // Purlin to rafter
+
+  for (const modules of grouped.values()) {
+    const actualCols = new Set(modules.map(m => m.col % Math.max(subArray.tableCols, 1))).size || 1;
+    const actualRows = new Set(modules.map(m => m.row % Math.max(subArray.tableRows, 1))).size || 1;
+    midClamps += 2 * Math.max(0, actualCols - 1) * actualRows;
+    endClamps += 4 * actualRows;
+  }
+
+  // Bolt sets: 4 bolts per structural connection point, one connection per
+  // generated column/rafter/purlin/brace member end — this tracks the real
+  // geometry instead of an approximated (and previously quadratic) table
+  // dimension formula.
+  let boltSets = 0;
+  if (!isTracker) {
+    for (const g of memberGroups.values()) {
+      if (['column', 'rafter', 'purlin', 'brace'].includes(g.type)) {
+        boltSets += g.count * 4;
+      }
     }
+  }
+
+  // Rail splice kits: only rail-based structure types generate continuous
+  // 'rail' members (trackers use torque tubes/purlins instead), and splices
+  // are only needed where a single run exceeds standard 4.8m stock length.
+  let spliceKits = 0;
+  for (const m of draft.members) {
+    if (m.type !== 'rail') continue;
+    const len = distance(m.start, m.end);
+    spliceKits += Math.max(0, Math.ceil(len / 4.8) - 1);
   }
 
   items.push({
@@ -501,24 +602,33 @@ export function generateBOM(draft: AssemblyDraft, subArray: DesignSubArray, conf
   }
   
   if (isTracker) {
+    // Each table has exactly one drive_unit position; every other support
+    // position gets a bearing — count the real discrete members, not the
+    // total foundation count (which includes the drive-unit position too).
+    const driveUnitCount = draft.members.filter(m => m.type === 'drive_unit').length;
+    const bearingCount = draft.members.filter(m => m.type === 'bearing').length;
     items.push({
       category: 'structural',
       description: 'Tracker Drive Unit',
       unit: 'pcs',
-      quantity: grouped.size,
-      totalWeightKg: grouped.size * 100,
+      quantity: driveUnitCount,
+      totalWeightKg: driveUnitCount * 100,
     });
     items.push({
       category: 'fasteners',
       description: 'Tracker Bearings',
       unit: 'pcs',
-      quantity: draft.foundations.length,
-      totalWeightKg: draft.foundations.length * 3.0,
+      quantity: bearingCount,
+      totalWeightKg: bearingCount * 3.0,
     });
   }
 
+  // L-feet / roof hooks are the foundation attachment hardware for
+  // flush/elevated roofs — report them only once (as fasteners), not again
+  // as a generic foundation line for the same physical points.
+  const isRoofHookFoundation = ['flush_roof', 'elevated_roof'].includes(config.structureType);
   const foundationCount = draft.foundations.length;
-  if (foundationCount > 0) {
+  if (foundationCount > 0 && !isRoofHookFoundation) {
     const concreteVolume = draft.foundations
       .filter(f => f.type === 'rcc_footing' || f.type === 'pile' || f.type === 'screw_pile' || f.type === 'ballast')
       .reduce((sum, f) => sum + f.widthM * f.widthM * Math.max(f.depthM, f.type === 'ballast' ? 0.16 : 0.25), 0);
@@ -529,6 +639,90 @@ export function generateBOM(draft: AssemblyDraft, subArray: DesignSubArray, conf
       unit: 'pcs',
       quantity: foundationCount,
       notes: `${round(concreteVolume)} m3 estimated concrete/ballast volume`,
+    });
+  }
+
+  // Terrain-adjusted pile steel: on a sloped site pile lengths vary, so the
+  // steel quantity comes from the reveal schedule rather than a uniform depth.
+  if (opts?.terrainSchedule && opts.terrainSchedule.totalLengthM > 0) {
+    const ts = opts.terrainSchedule;
+    const kgPerM = 18; // typical driven/screw pile section
+    items.push({
+      category: 'foundation',
+      description: `${foundationLabel(config.foundationType)} steel (terrain-adjusted lengths)`,
+      unit: 'm',
+      quantity: round(ts.totalLengthM),
+      totalWeightKg: round(ts.totalLengthM * kgPerM),
+      notes: `Pile lengths ${ts.minLengthM}–${ts.maxLengthM}m per sloped-site schedule; ~${ts.cutFillVolumeM3} m3 cut/fill if graded flat.`,
+    });
+  }
+
+  // EXACT CARPORT & BIKE SHELTER CANOPY STRUCTURAL BOM
+  // The canopy (columns/rafters/foundations) belongs to the roof, not the
+  // subarray — when multiple subarrays share one carport/bike-shelter roof,
+  // callers pass skipCanopy for all but the first to avoid duplicating it.
+  const canopyType = roof?.structureType || subArray.structureType;
+  if (!opts?.skipCanopy && (canopyType === 'carport' || canopyType === 'bike_shelter')) {
+    const isBike = canopyType === 'bike_shelter';
+    const maxSpan = isBike ? 3.5 : 5.0; // meters between pillars
+    let totalPillars = 0;
+    let totalPerimeterSpanM = 0;
+
+    if (roof && roof.vertices && roof.vertices.length > 0) {
+      const n = roof.vertices.length;
+      const px = input?.pxPerMeter || 25;
+      for (let i = 0; i < n; i++) {
+        const v1 = roof.vertices[i];
+        const v2 = roof.vertices[(i + 1) % n];
+        const dist = Math.hypot(v2.x - v1.x, v2.y - v1.y) / px;
+        totalPerimeterSpanM += dist;
+        const bays = Math.max(1, Math.floor(dist / maxSpan));
+        totalPillars += bays;
+      }
+    } else {
+      const cols = Math.max(2, Math.ceil((subArray.tableCols * 1.1) / maxSpan) + 1);
+      const rows = Math.max(2, Math.ceil((subArray.tableRows * 1.8) / maxSpan) + 1);
+      totalPillars = cols * rows;
+      totalPerimeterSpanM = (cols - 1) * maxSpan * 2 + (rows - 1) * maxSpan * 2;
+    }
+
+    const h = (roof?.baseHeight || (isBike ? 2.3 : 3.0)) + (roof?.height || 0.2);
+    const totalPillarLengthM = totalPillars * h;
+
+    items.push({
+      category: 'structural',
+      description: isBike ? 'Bike Shelter Support Columns (Galvanized Steel, 160mm)' : 'Carport Support Columns (Heavy Galvanized Steel, 280mm)',
+      unit: 'm',
+      quantity: round(totalPillarLengthM),
+      totalWeightKg: round(totalPillarLengthM * (isBike ? 18 : 30)),
+      notes: `${totalPillars} columns (@ ~${round(h)}m height)`,
+    });
+
+    items.push({
+      category: 'structural',
+      description: isBike ? 'Bike Shelter Main Rafters & Beams (100x120mm Steel)' : 'Carport Main Rafters & Under-Beams (200x240mm Steel)',
+      unit: 'm',
+      quantity: round(totalPerimeterSpanM),
+      totalWeightKg: round(totalPerimeterSpanM * (isBike ? 15 : 28)),
+      notes: `Canopy perimeter & primary framing`,
+    });
+
+    items.push({
+      category: 'foundation',
+      description: isBike ? 'Bike Shelter Foundation Pedestals (350x300mm Concrete)' : 'Carport Reinforced Concrete Foundations / Pedestals (600x300mm)',
+      unit: 'pcs',
+      quantity: totalPillars,
+      totalWeightKg: round(totalPillars * (isBike ? 65 : 180)),
+      notes: `1 reinforced concrete pedestal per column`,
+    });
+
+    items.push({
+      category: 'fasteners',
+      description: isBike ? 'M12x150mm Anchor Bolt Sets (Base Plate)' : 'M16x200mm Heavy Duty Anchor Bolt Sets (Column Base)',
+      unit: 'pcs',
+      quantity: totalPillars * 4,
+      totalWeightKg: round(totalPillars * 4 * 0.4),
+      notes: `4 anchor bolts per column base plate`,
     });
   }
 
@@ -778,9 +972,11 @@ function foundationLabel(type: string | undefined): string {
   return type.replace('_', ' ');
 }
 
-function structureTypeFromTemplate(templateType: DesignSubArray['templateType']): MountingStructureType {
+function structureTypeFromTemplate(templateType: DesignSubArray['templateType'], structType?: string): MountingStructureType {
   if (templateType === 'ew_tracking') return 'east_west';
+  if (structType === 'carport' || structType === 'bike_shelter') return 'flush_roof';
   if (templateType === 'roof_mount') return 'flush_roof';
   if (templateType === 'ground_mount') return 'fixed_tilt_double';
+  if (templateType === 'tilted_mount') return 'elevated_roof';
   return 'fixed_tilt_double';
 }

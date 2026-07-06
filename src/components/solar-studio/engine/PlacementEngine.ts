@@ -2,8 +2,8 @@
 // Panel Placement Engine — Fill Face, Add Table, Sub-Array Zone
 // =============================================================================
 
-import type { Point2D, DesignModule, Orientation } from '../store/types';
-import { uid, rectFullyInPolygon, rectOverlapsPolygon, bufferPolygon, rotatePoint, boundingBox } from '../utils/geometry';
+import type { Point2D, DesignModule, DesignObstruction, DesignRoof, DesignSubArray, ModuleSpec, Orientation } from '../store/types';
+import { uid, rectFullyInPolygon, rectOverlapsPolygon, bufferPolygon, rotatePoint, boundingBox, insetPolygon, insetPolygonPerEdge, obstructionToPolygon } from '../utils/geometry';
 import { shadowFreeRowSpacing } from '../utils/geometry';
 import RBush from 'rbush';
 
@@ -17,6 +17,7 @@ export interface PlacementInput {
   azimuthDeg: number;
   rowSpacingPx: number;
   colSpacingPx: number;            // gap between modules in same row
+  vSpacingPx?: number;             // gap between module rows inside a table (defaults to colSpacingPx)
   tableRows: number;
   tableCols: number;
   tableSpacingPx: number;          // gap between tables
@@ -69,10 +70,11 @@ export function runPlacement(input: PlacementInput): PlacementResult {
   // Step 5: Row spacing
   const rowSpacing = input.rowSpacingPx;
   const colSpacing = moduleWidthPx + input.colSpacingPx;
+  const vGap = input.vSpacingPx ?? input.colSpacingPx;
 
   // Step 6: Table dimensions
   const tableW = input.tableCols * colSpacing;
-  const tableH = input.tableRows * (moduleHeightPx + input.colSpacingPx);
+  const tableH = input.tableRows * (moduleHeightPx + vGap);
 
   // Step 7: Grid fill with tables
   const modules: DesignModule[] = [];
@@ -87,7 +89,7 @@ export function runPlacement(input: PlacementInput): PlacementResult {
       for (let r = 0; r < input.tableRows; r++) {
         for (let c = 0; c < input.tableCols; c++) {
           const cx = tx + c * colSpacing;
-          const cy = ty + r * (moduleHeightPx + input.colSpacingPx);
+          const cy = ty + r * (moduleHeightPx + vGap);
 
           // Check module fits inside roof (in rotated frame)
           if (!rectFullyInPolygon(cx, cy, hw, hh, rotatedPoly)) continue;
@@ -134,4 +136,71 @@ export function runPlacement(input: PlacementInput): PlacementResult {
 export function autoRowSpacingPx(moduleLengthM: number, tiltDeg: number, latDeg: number, pxPerMeter: number): number {
   const spacingM = shadowFreeRowSpacing(moduleLengthM, tiltDeg, latDeg);
   return spacingM * pxPerMeter;
+}
+
+/**
+ * Re-run placement for an existing subarray using its current settings
+ * (orientation, spacings, table config, tilt, azimuth). Applies the same
+ * setback/obstruction rules as the Fill Face flow so the re-packed layout
+ * always respects the roof geometry. Returns the new module list, or null
+ * when the subarray has no valid roof polygon to fill into.
+ */
+export function relayoutSubArrayModules(
+  sa: DesignSubArray,
+  roof: DesignRoof | undefined,
+  obstructions: DesignObstruction[],
+  spec: ModuleSpec,
+  pxPerMeter: number,
+  latitudeDeg: number,
+): DesignModule[] | null {
+  if (!roof || !roof.vertices || roof.vertices.length < 3) return null;
+
+  let insetRoof: Point2D[];
+  if (roof.templateType === 'tilted_mount') {
+    const pThick = roof.parapetThickness ?? 0.3;
+    const pOut = roof.setbackOutside ?? 0.1;
+    const pIn = roof.setbackInside ?? 0.1;
+    insetRoof = insetPolygon(roof.vertices, (pOut + pThick + pIn) * pxPerMeter);
+  } else {
+    insetRoof = insetPolygonPerEdge(roof.vertices, {
+      n: roof.setbacks.n * pxPerMeter,
+      e: roof.setbacks.e * pxPerMeter,
+      s: roof.setbacks.s * pxPerMeter,
+      w: roof.setbacks.w * pxPerMeter,
+    });
+  }
+
+  const obsPolygons: Point2D[][] = [];
+  for (const o of obstructions.filter(o => o.roofId === roof.id)) {
+    if (o.vertices && o.vertices.length >= 3) {
+      obsPolygons.push(o.vertices);
+    } else if (o.center && o.radius) {
+      obsPolygons.push(obstructionToPolygon(o.center, o.radius + 5));
+    } else if (o.center) {
+      obsPolygons.push(obstructionToPolygon(o.center, 20));
+    }
+  }
+
+  const rowSpacingPx = sa.rowSpacingMode === 'manual'
+    ? sa.rowSpacing * pxPerMeter
+    : autoRowSpacingPx(spec.lengthMm / 1000, sa.tilt, latitudeDeg, pxPerMeter);
+
+  const result = runPlacement({
+    roofPolygon: insetRoof,
+    obstructions: obsPolygons,
+    moduleWidthPx: spec.widthMm / 1000 * pxPerMeter,
+    moduleHeightPx: spec.lengthMm / 1000 * pxPerMeter,
+    orientation: sa.orientation,
+    tiltDeg: sa.tilt,
+    azimuthDeg: sa.azimuth,
+    rowSpacingPx,
+    colSpacingPx: (sa.hSpacing ?? 0.02) * pxPerMeter,
+    vSpacingPx: (sa.vSpacing ?? 0.02) * pxPerMeter,
+    tableRows: sa.tableRows,
+    tableCols: sa.tableCols,
+    tableSpacingPx: (sa.tableSpacing ?? 0.5) * pxPerMeter,
+    obstructionBufferPx: 0.1 * pxPerMeter,
+  });
+
+  return result.modules.map(m => ({ ...m, subArrayId: sa.id }));
 }

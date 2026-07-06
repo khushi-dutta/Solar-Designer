@@ -97,6 +97,133 @@ export interface MountingConfig {
   ewTiltDeg?: number;
   trackerRotationDeg?: number;
   driveAisleWidthM?: number;
+  /** IS 875-3 Table 2 terrain category (1 open sea-front … 4 dense city). Default 2. */
+  terrainCategory?: 1 | 2 | 3 | 4;
+  /** IS 875-3 topography factor k3 (1.0 flat, up to ~1.36 on hill crests). */
+  topographyK3?: number;
+  /** Design life for the k1 risk coefficient (IS 875-3 Table 1). Default 50. */
+  designLifeYears?: 25 | 50;
+}
+
+// ─── Structural design report (IS 875 / IS 800 checks) ──────────────────────
+
+export interface MemberCheckResult {
+  role: string;
+  profileLabel: string;
+  check: 'bending' | 'deflection' | 'buckling' | 'tension' | 'uplift';
+  demand: number;
+  capacity: number;
+  unit: string;
+  utilization: number;
+  status: 'PASS' | 'FAIL';
+  /** True when the engine had to auto-upsize the section to pass. */
+  upsized: boolean;
+}
+
+export interface StructuralReport {
+  basicWindSpeedMs: number;
+  k1: number;
+  k2: number;
+  k3: number;
+  designWindSpeedMs: number;
+  /** pz = 0.6·Vz² (Pa), before pressure coefficients. */
+  designWindPressurePa: number;
+  cpNet: number;
+  netPanelPressureDownPa: number;
+  netPanelPressureUpPa: number;
+  deadLoadPa: number;
+  liveLoadPa: number;
+  combos: string[];
+  upliftPerSupportKN: number;
+  checks: MemberCheckResult[];
+  notes: string[];
+  /** Terrain-adjusted pile schedule (ground mounts on sloped sites only). */
+  terrain?: TerrainScheduleSummary;
+  /** IS 1893 seismic design summary. */
+  seismic?: SeismicSummary;
+  /** Capacity-designed steel connections and module clamps. */
+  connections?: ConnectionDesignSummary;
+}
+
+export interface BoltGroupDesign {
+  connection: 'purlin_to_rafter' | 'rafter_to_column' | 'base_plate';
+  boltsPerConnection: number;
+  diameterMm: number;
+  grade: string;
+  shearDemandKN: number;
+  tensionDemandKN: number;
+  shearCapacityKN: number;
+  tensionCapacityKN: number;
+  interaction: number;
+  status: 'PASS' | 'FAIL';
+}
+
+export interface WeldDesignSummary {
+  connection: 'rafter_to_column' | 'base_plate';
+  filletSizeMm: number;
+  effectiveLengthMm: number;
+  demandKN: number;
+  capacityKN: number;
+  utilization: number;
+  status: 'PASS' | 'FAIL';
+}
+
+export interface BasePlateDesignSummary {
+  widthMm: number;
+  lengthMm: number;
+  thicknessMm: number;
+  anchorBolts: number;
+  anchorDiameterMm: number;
+  concreteGradeMpa: number;
+  bearingUtilization: number;
+  plateUtilization: number;
+  anchorUtilization: number;
+  status: 'PASS' | 'FAIL';
+}
+
+export interface ClampDesignSummary {
+  kind: 'mid' | 'end';
+  pullOutDemandKN: number;
+  pullOutCapacityKN: number;
+  utilization: number;
+  status: 'PASS' | 'FAIL';
+}
+
+export interface ConnectionDesignSummary {
+  boltGroups: BoltGroupDesign[];
+  welds: WeldDesignSummary[];
+  basePlate?: BasePlateDesignSummary;
+  clamps: ClampDesignSummary[];
+  governingUtilization: number;
+  status: 'PASS' | 'FAIL';
+  assumptions: string[];
+}
+
+export interface SeismicSummary {
+  zone: string;
+  Z: number;
+  importanceFactor: number;
+  responseReduction: number;
+  soilType: string;
+  saOverG: number;
+  /** Design horizontal seismic coefficient Ah. */
+  Ah: number;
+  /** Seismic base shear per support point (kN). */
+  baseShearPerSupportKN: number;
+  /** Which lateral action governs the design: 'wind' or 'seismic'. */
+  governs: 'wind' | 'seismic';
+  reference: string;
+}
+
+export interface TerrainScheduleSummary {
+  slopePercent: number;
+  slopeAzimuthDeg: number;
+  minPileLengthM: number;
+  maxPileLengthM: number;
+  avgPileLengthM: number;
+  totalPileLengthM: number;
+  groundReliefM: number;
+  cutFillVolumeM3: number;
 }
 
 export const DEFAULT_MOUNTING_CONFIGS: Record<MountingStructureType, Partial<MountingConfig>> = {
@@ -155,6 +282,8 @@ export interface StructuralAssembly {
   members: StructuralMember[];
   foundations: FoundationDescriptor[];
   bom: BOMItem[];
+  /** IS 875 / IS 800 wind design and member capacity check report. */
+  structuralReport?: StructuralReport;
 }
 
 // ─── Roof ────────────────────────────────────────────────────────────────────
@@ -296,6 +425,10 @@ export interface DesignSubArray {
   templateType: TemplateType;
   structureType: StructureType;
   mountingConfig?: MountingConfig; // NEW — optional for backward compat
+  /** True when the layout came from Fill Face auto-placement. Such subarrays
+   *  are re-packed automatically when orientation/spacing settings change;
+   *  hand-placed subarrays keep their module positions. */
+  autoFilled?: boolean;
 }
 
 // ─── Inverters & Strings ─────────────────────────────────────────────────────

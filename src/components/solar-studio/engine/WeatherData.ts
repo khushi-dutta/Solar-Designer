@@ -78,7 +78,7 @@ function writeCache(key: string, value: WeatherResult): void {
  * index Kt = GHI / H0, where H0 is the extraterrestrial horizontal irradiation
  * for the representative day of each month (same days the yield model uses).
  */
-function ghiToClearness(monthlyGhi: number[], latitude: number): number[] {
+export function ghiToClearness(monthlyGhi: number[], latitude: number): number[] {
   return monthlyGhi.map((ghi, m) => {
     const h0 = extraterrestrialDaily(latitude, ENERGY_REP_DAY_OF_YEAR[m]);
     if (h0 <= 0) return 0;

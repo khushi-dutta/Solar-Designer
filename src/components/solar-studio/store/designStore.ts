@@ -12,6 +12,9 @@ import type {
 } from './types';
 import { uid, pointInPolygon } from '../utils/geometry';
 import { generateStructure, resolveMountingConfig } from '../engine/MountingStructureEngine';
+import { relayoutSubArrayModules } from '../engine/PlacementEngine';
+import { parseTMY } from '../engine/TMYImport';
+import { parseElevationCsv, TerrainSurface } from '../engine/TerrainSurface';
 
 // ─── Module & Inverter Databases ─────────────────────────────────────────────
 
@@ -279,6 +282,14 @@ interface DesignStoreState {
    * offset is reported as unavailable rather than a hardcoded guess.
    */
   annualConsumptionKwh: number | null;
+  /** Site terrain slope for ground-mount pile scheduling (0% = flat). */
+  siteTerrain: { slopePercent: number; slopeAzimuthDeg: number };
+  setSiteTerrain: (t: Partial<{ slopePercent: number; slopeAzimuthDeg: number }>) => void;
+  /** Imported DEM/TIN surface (runtime only) + display info. Overrides slope. */
+  demSurface: any | null;
+  demInfo: { sampleCount: number; reliefM: number; fileName: string } | null;
+  importDEM: (fileText: string, fileName: string) => { ok: boolean; message: string };
+  clearDEM: () => void;
   /**
    * Advanced energy-model options surfaced as UI toggles. All default to inert so
    * yields are unchanged until the user opts in.
@@ -393,9 +404,16 @@ interface DesignStoreState {
     windZoneReference: string | null;
     source: string | null;
     fetchedAt: string | null;
+    /** True when the current resource profile came from an imported TMY /
+     *  measured hourly file rather than satellite climatology. Tightens the
+     *  P50/P90 uncertainty band. */
+    measuredResource?: boolean;
+    /** Name of the imported TMY file (for display), when applicable. */
+    importedFileName?: string | null;
   };
   setWeatherData: (updates: Partial<DesignStoreState['weatherData']>) => void;
   fetchSiteWeather: (opts?: { nrelApiKey?: string; forceRefresh?: boolean }) => Promise<void>;
+  importTMYWeather: (fileText: string, fileName: string) => { ok: boolean; message: string; warnings: string[] };
   
   // Diagnostic Mode
   diagnosticPoint: { x: number; y: number; z: number; roofId: string } | null;
@@ -458,6 +476,7 @@ interface DesignStoreState {
   deleteSubArray: (id: string) => void;
   setSubArrayMounting: (id: string, config: Partial<MountingConfig>) => void;
   updateBOM: (subArrayId: string) => void;
+  relayoutSubArray: (id: string) => void;
 
   // Modules
   addModuleToSubArray: (subArrayId: string, mod: DesignModule) => void;
@@ -608,6 +627,9 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
   projectName: '',
   projectConfig: null,
   annualConsumptionKwh: null,
+  siteTerrain: { slopePercent: 0, slopeAzimuthDeg: 180 },
+  demSurface: null,
+  demInfo: null,
   energyOptions: {
     soilingEnabled: false,
     horizonElevationDeg: 0,
@@ -756,6 +778,8 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
             windZoneReference: wz.reference,
             source: result.source,
             fetchedAt: result.fetchedAt,
+            measuredResource: false,
+            importedFileName: null,
           },
         });
       } else {
@@ -774,6 +798,35 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
     } catch (e) {
       console.error('fetchSiteWeather failed', e);
       set(st => ({ weatherData: { ...st.weatherData, loading: false } }));
+    }
+  },
+  importTMYWeather: (fileText, fileName) => {
+    const s = get();
+    const lat = s.locationData?.lat ?? s.projectOrigin?.lat ?? s.latitude ?? 28.6;
+    const lng = s.locationData?.lng ?? s.projectOrigin?.lng ?? 77.2;
+    try {
+      const r = parseTMY(fileText, lat, lng);
+      set(st => ({
+        weatherData: {
+          ...st.weatherData,
+          loading: false,
+          monthlyClearness: r.monthlyClearness,
+          monthlyGhi: r.monthlyGhi,
+          monthlyTempC: r.monthlyTempC ?? st.weatherData.monthlyTempC,
+          annualGhi: r.annualGhi,
+          source: `TMY: ${r.formatDetected}`,
+          fetchedAt: r.fetchedAt,
+          measuredResource: true,
+          importedFileName: fileName,
+        },
+      }));
+      return {
+        ok: true,
+        message: `Imported ${r.rowsParsed} hourly rows (${r.formatDetected}). Annual GHI ${r.annualGhi} kWh/m²/day.`,
+        warnings: r.warnings,
+      };
+    } catch (e: any) {
+      return { ok: false, message: e?.message || 'Failed to parse weather file.', warnings: [] };
     }
   },
 
@@ -942,8 +995,34 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
       subArrays: s.subArrays.map(sa => sa.id === id ? { ...sa, ...updates } : sa),
       isDirty: true,
     }));
+    // Settings that change the physical panel grid re-pack auto-filled
+    // layouts so the drawn panels always match the new configuration.
+    const layoutFields: (keyof DesignSubArray)[] = [
+      'orientation', 'moduleSpecId', 'vSpacing', 'hSpacing',
+      'tableRows', 'tableCols', 'tableSpacing', 'rowSpacing', 'rowSpacingMode',
+      'tilt', 'azimuth',
+    ];
+    if (layoutFields.some(f => f in updates)) {
+      get().relayoutSubArray(id);
+    }
     get().updateBOM(id);
     get().invalidateSolarAnalysis();
+  },
+  relayoutSubArray: (id) => {
+    const s = get();
+    const sa = s.subArrays.find(x => x.id === id);
+    // Only auto-filled layouts are re-packed — hand-placed panels keep
+    // their positions (the BOM still recomputes from those positions).
+    if (!sa || !sa.autoFilled) return;
+    const spec = MODULE_DATABASE.find(m => m.id === sa.moduleSpecId);
+    if (!spec) return;
+    const roof = s.roofs.find(r => r.id === sa.roofId);
+    const modules = relayoutSubArrayModules(sa, roof, s.obstructions, spec, s.pxPerMeter, s.latitude);
+    if (!modules) return;
+    set(prev => ({
+      subArrays: prev.subArrays.map(x => x.id === id ? { ...x, modules } : x),
+      isDirty: true,
+    }));
   },
   deleteSubArray: (id) => {
     get().pushHistory();
@@ -975,7 +1054,9 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
     const baseElevationM = roof ? (roof.baseHeight || 0) + (roof.height || 3) + 0.2 : 0;
     const siteLat = s.locationData?.lat ?? s.projectOrigin?.lat ?? s.latitude;
     const siteLng = s.locationData?.lng ?? s.projectOrigin?.lng;
-    const assembly = generateStructure({ subArray, moduleSpec, pxPerMeter: s.pxPerMeter, baseElevationM, siteLat, siteLng });
+    const terrain = s.siteTerrain?.slopePercent > 0 ? s.siteTerrain : undefined;
+    const terrainSampler = s.demSurface ? (x: number, z: number) => s.demSurface.elevationAt(x, z) : undefined;
+    const assembly = generateStructure({ subArray, moduleSpec, pxPerMeter: s.pxPerMeter, baseElevationM, siteLat, siteLng, roof, terrain, terrainSampler });
     set(prev => ({
       bomResults: { ...prev.bomResults, [subArrayId]: assembly.bom },
     }));
@@ -1498,6 +1579,30 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
     set({ projectConfig: config });
   },
   setAnnualConsumptionKwh: (kwh) => set({ annualConsumptionKwh: kwh }),
+  setSiteTerrain: (t) => {
+    set(s => ({ siteTerrain: { ...s.siteTerrain, ...t } }));
+    // Re-derive structure BOMs for ground-mount subarrays with the new slope.
+    for (const sa of get().subArrays) get().updateBOM(sa.id);
+  },
+  importDEM: (fileText, fileName) => {
+    try {
+      const samples = parseElevationCsv(fileText);
+      if (samples.length < 3) {
+        return { ok: false, message: `Only ${samples.length} elevation points parsed — need at least 3 for a surface.` };
+      }
+      const surface = new TerrainSurface(samples);
+      const stats = surface.stats();
+      set({ demSurface: surface, demInfo: { sampleCount: surface.sampleCount, reliefM: Math.round(stats.reliefM * 100) / 100, fileName } });
+      for (const sa of get().subArrays) get().updateBOM(sa.id);
+      return { ok: true, message: `Imported ${surface.sampleCount} elevation points (${surface.triangleCount} triangles, ${Math.round(stats.reliefM * 100) / 100}m relief).` };
+    } catch (e: any) {
+      return { ok: false, message: e?.message || 'Failed to parse elevation file.' };
+    }
+  },
+  clearDEM: () => {
+    set({ demSurface: null, demInfo: null });
+    for (const sa of get().subArrays) get().updateBOM(sa.id);
+  },
   setEnergyOptions: (opts) => set(s => ({ energyOptions: { ...s.energyOptions, ...opts } })),
 
   // ─── Sun simulation ──────────────────────────────────────────────────────

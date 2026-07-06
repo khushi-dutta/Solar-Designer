@@ -1081,28 +1081,40 @@ function Roof3D({ roof, pxPerMeter, hour, getIrradianceColor }: { roof: any; pxP
             const h = baseHeight + buildingHeight;
             const steelColor = isBike ? "#475569" : "#1e293b";
             const maxSpan = isBike ? 3.5 : 5.0; // meters between pillars
-            const pillars: THREE.Vector3[] = [];
-            const beams: { start: THREE.Vector3; end: THREE.Vector3; len: number; angle: number }[] = [];
+            const pillars: { x: number; z: number; h: number }[] = [];
+            const beams: { mid: THREE.Vector3; len: number; q: THREE.Quaternion }[] = [];
 
             const n = roof.vertices.length;
             for (let i = 0; i < n; i++) {
               const v1 = roof.vertices[i];
               const v2 = roof.vertices[(i + 1) % n];
-              const p1 = new THREE.Vector3((v1.x / pxPerMeter) - center.x, h, (v1.y / pxPerMeter) - center.y);
-              const p2 = new THREE.Vector3((v2.x / pxPerMeter) - center.x, h, (v2.y / pxPerMeter) - center.y);
+              const p1x = (v1.x / pxPerMeter) - center.x;
+              const p1z = (v1.y / pxPerMeter) - center.y;
+              const p2x = (v2.x / pxPerMeter) - center.x;
+              const p2z = (v2.y / pxPerMeter) - center.y;
               
-              pillars.push(new THREE.Vector3(p1.x, 0, p1.z));
+              const h1 = h + getZOffset(p1x, p1z);
+              const h2 = h + getZOffset(p2x, p2z);
+              
+              pillars.push({ x: p1x, z: p1z, h: h1 });
 
-              const dist = p1.distanceTo(p2);
-              const angle = Math.atan2(p2.x - p1.x, p2.z - p1.z);
-              beams.push({ start: p1, end: p2, len: dist, angle });
+              const start3D = new THREE.Vector3(p1x, h1 - (isBike ? 0.06 : 0.12), p1z);
+              const end3D = new THREE.Vector3(p2x, h2 - (isBike ? 0.06 : 0.12), p2z);
+              const len = start3D.distanceTo(end3D);
+              const mid = new THREE.Vector3().addVectors(start3D, end3D).multiplyScalar(0.5);
+              const dir = new THREE.Vector3().subVectors(end3D, start3D).normalize();
+              const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+              beams.push({ mid, len, q });
 
-              const bays = Math.floor(dist / maxSpan);
+              const dist2D = Math.hypot(p2x - p1x, p2z - p1z);
+              const bays = Math.floor(dist2D / maxSpan);
               if (bays > 0) {
                 const step = 1 / (bays + 1);
                 for (let j = 1; j <= bays; j++) {
-                  const interp = p1.clone().lerp(p2, j * step);
-                  pillars.push(new THREE.Vector3(interp.x, 0, interp.z));
+                  const interpX = p1x + (p2x - p1x) * (j * step);
+                  const interpZ = p1z + (p2z - p1z) * (j * step);
+                  const interpH = h + getZOffset(interpX, interpZ);
+                  pillars.push({ x: interpX, z: interpZ, h: interpH });
                 }
               }
             }
@@ -1118,23 +1130,20 @@ function Roof3D({ roof, pxPerMeter, hour, getIrradianceColor }: { roof: any; pxP
                       <meshStandardMaterial color="#94a3b8" roughness={0.9} />
                     </mesh>
                     {/* Steel Pillar */}
-                    <mesh position={[0, h / 2, 0]} castShadow receiveShadow>
-                      <cylinderGeometry args={[radius, radius, h, 16]} />
+                    <mesh position={[0, p.h / 2, 0]} castShadow receiveShadow>
+                      <cylinderGeometry args={[radius, radius, p.h, 16]} />
                       <meshStandardMaterial color={steelColor} metalness={0.8} roughness={0.25} />
                     </mesh>
                   </group>
                 ))}
 
-                {/* Horizontal Steel Under-beams / Rafters */}
-                {beams.map((b, idx) => {
-                  const mid = b.start.clone().lerp(b.end, 0.5);
-                  return (
-                    <mesh key={`beam-${idx}`} position={[mid.x, h - (isBike ? 0.06 : 0.12), mid.z]} rotation={[0, b.angle, 0]} castShadow>
-                      <boxGeometry args={[isBike ? 0.1 : 0.2, isBike ? 0.12 : 0.24, b.len]} />
-                      <meshStandardMaterial color={steelColor} metalness={0.8} roughness={0.25} />
-                    </mesh>
-                  );
-                })}
+                {/* Horizontal / Tilted Steel Under-beams */}
+                {beams.map((b, idx) => (
+                  <mesh key={`beam-${idx}`} position={[b.mid.x, b.mid.y, b.mid.z]} quaternion={[b.q.x, b.q.y, b.q.z, b.q.w]} castShadow>
+                    <boxGeometry args={[isBike ? 0.1 : 0.2, isBike ? 0.12 : 0.24, b.len]} />
+                    <meshStandardMaterial color={steelColor} metalness={0.8} roughness={0.25} />
+                  </mesh>
+                ))}
               </>
             );
           })()}
@@ -1496,6 +1505,49 @@ const panelGeo = useMemo(() => {
     siteLng: store.locationData?.lng ?? store.projectOrigin?.lng,
   }), [sa, spec, store.pxPerMeter, roofHeight, store.locationData, store.projectOrigin, store.latitude]);
 
+  const adjustedAssembly: StructuralAssembly = useMemo(() => {
+    if (roof.structureType === 'carport' || roof.structureType === 'bike_shelter') {
+      return assembly;
+    }
+    const isRooftop = roofHeight > 0.5;
+    const getZOff = (x: number, z: number) => {
+      if (!roofTiltRad || roofTiltRad === 0 || !roofCenter) return 0;
+      const localX = x - roofCenter.x;
+      const localY = z - roofCenter.y;
+      const run = localX * Math.sin(roofAzimuthRad) - localY * Math.cos(roofAzimuthRad);
+      return run * Math.tan(roofTiltRad);
+    };
+
+    const members = assembly.members.map(m => {
+      const start = [...m.start] as [number, number, number];
+      const end = [...m.end] as [number, number, number];
+      const startZOff = getZOff(start[0], start[2]);
+      const endZOff = getZOff(end[0], end[2]);
+
+      let startY = start[1] + startZOff;
+      let endY = end[1] + endZOff;
+
+      if (isRooftop) {
+        const surfaceStart = roofHeight + startZOff;
+        const surfaceEnd = roofHeight + endZOff;
+        if (startY < surfaceStart - 0.01) startY = surfaceStart;
+        if (endY < surfaceEnd - 0.01) endY = surfaceEnd;
+      }
+
+      return { ...m, start: [start[0], startY, start[2]] as [number, number, number], end: [end[0], endY, end[2]] as [number, number, number] };
+    });
+
+    const foundations = assembly.foundations.map(f => {
+      const zOff = getZOff(f.positionX, f.positionZ);
+      return {
+        ...f,
+        elevationM: (f.elevationM ?? roofHeight) + zOff,
+      };
+    });
+
+    return { members, foundations };
+  }, [assembly, roof.structureType, roofHeight, roofTiltRad, roofAzimuthRad, roofCenter]);
+
   const panelRef = useRef<THREE.InstancedMesh>(null);
   const panelSeats = useMemo(() => buildPanelSeatMap(sa, store.pxPerMeter, ph, roofHeight, mountingConfig.groundClearanceM, tiltRad, mountingConfig.railSectionH / 1000, mountingConfig.structureType, roofTiltRad, roofAzimuthRad, roofCenter), [sa, store.pxPerMeter, ph, roofHeight, mountingConfig.groundClearanceM, mountingConfig.railSectionH, mountingConfig.structureType, tiltRad, roofTiltRad, roofAzimuthRad, roofCenter]);
   const eastWestTilts = useMemo(() => buildEastWestPanelTiltMap(sa, store.pxPerMeter, tiltRad), [sa, store.pxPerMeter, tiltRad]);
@@ -1549,8 +1601,8 @@ const panelGeo = useMemo(() => {
           clearcoatRoughness={0.12}
         />
       </instancedMesh>
-      <StructureMemberInstances assembly={assembly} structureType={mountingConfig.structureType} roofStructureType={roof.structureType} />
-      {(roof.structureType !== 'carport' && roof.structureType !== 'bike_shelter') && assembly.foundations.map((foundation, index) => (
+      <StructureMemberInstances assembly={adjustedAssembly} structureType={mountingConfig.structureType} roofStructureType={roof.structureType} />
+      {(roof.structureType !== 'carport' && roof.structureType !== 'bike_shelter') && adjustedAssembly.foundations.map((foundation, index) => (
         <Foundation3D key={`${sa.id}-foundation-${index}`} foundation={foundation} />
       ))}
     </group>
@@ -1786,7 +1838,10 @@ function InstancedMemberGroup({ members, material, type }: { members: Structural
 
 function Foundation3D({ foundation }: { foundation: StructuralAssembly['foundations'][number] }) {
   const baseY = foundation.elevationM ?? 0;
-  const y = baseY - Math.max(foundation.depthM, 0.05) / 2;
+  const isRooftop = baseY > 0.5;
+  const depth = Math.max(foundation.depthM, 0.05);
+  // On rooftops, pedestals sit cleanly ON TOP of the roof surface instead of plunging underground/inside the room
+  const y = isRooftop ? baseY + Math.min(depth, 0.25) / 2 : baseY - depth / 2;
   if (foundation.type === 'ballast') {
     return (
       <group position={[foundation.positionX, baseY, foundation.positionZ]}>
@@ -1825,19 +1880,21 @@ function Foundation3D({ foundation }: { foundation: StructuralAssembly['foundati
     );
   }
 
+  const pedestalH = Math.min(depth, 0.25);
+
   return (
     <group position={[foundation.positionX, 0, foundation.positionZ]}>
       <mesh position={[0, y, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[foundation.widthM / 2, foundation.widthM / 2, Math.max(foundation.depthM, 0.35), 24]} />
+        <cylinderGeometry args={[foundation.widthM / 2, foundation.widthM / 2, isRooftop ? pedestalH : depth, 24]} />
         <meshStandardMaterial color={foundation.type === 'rcc_footing' ? '#8b8f98' : '#404040'} metalness={foundation.type === 'rcc_footing' ? 0 : 0.55} roughness={0.72} />
       </mesh>
-      {foundation.type === 'screw_pile' && [0.35, 0.6, 0.85].map(offset => (
+      {foundation.type === 'screw_pile' && !isRooftop && [0.35, 0.6, 0.85].map(offset => (
         <mesh key={offset} position={[0, baseY - offset, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow receiveShadow>
           <torusGeometry args={[foundation.widthM * 0.32, 0.012, 8, 28]} />
           <meshStandardMaterial color="#64748b" metalness={0.65} roughness={0.35} />
         </mesh>
       ))}
-      <mesh position={[0, baseY + 0.025, 0]} castShadow receiveShadow>
+      <mesh position={[0, isRooftop ? baseY + pedestalH + 0.025 : baseY + 0.025, 0]} castShadow receiveShadow>
         <boxGeometry args={[foundation.widthM * 1.15, 0.05, foundation.widthM * 1.15]} />
         <meshStandardMaterial color="#64748b" metalness={0.65} roughness={0.32} />
       </mesh>

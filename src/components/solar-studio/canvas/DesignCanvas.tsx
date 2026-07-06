@@ -553,13 +553,13 @@ export default function DesignCanvas() {
     } else if (store.activeTool === 'model_carport') {
       baseHeight = 3.0;
       height = 0.2;
-      tilt = 5;
+      tilt = 0;
       templateType = 'tilted_mount';
       structureType = 'carport';
     } else if (store.activeTool === 'model_bike_shelter') {
       baseHeight = 2.3;
       height = 0.2;
-      tilt = 10;
+      tilt = 0;
       templateType = 'tilted_mount';
       structureType = 'bike_shelter';
     } else { // model_flat
@@ -764,9 +764,22 @@ export default function DesignCanvas() {
       store.addSubArray(sa);
     }
 
+    // Derive grid indices from the drop position so the BOM engine's
+    // clamp/table math sees adjacent hand-placed panels as one table
+    // instead of every panel claiming row 0 / col 0.
+    const saSpec = MODULE_DATABASE.find(m => m.id === sa.moduleSpecId) || defaultSpec;
+    let wPx = saSpec.widthMm / 1000 * store.pxPerMeter;
+    let hPx = saSpec.lengthMm / 1000 * store.pxPerMeter;
+    if (sa.orientation === 'landscape') [wPx, hPx] = [hPx, wPx];
+    const pitchX = wPx + (sa.hSpacing ?? 0.02) * store.pxPerMeter;
+    const pitchY = hPx + (sa.vSpacing ?? 0.02) * store.pxPerMeter;
+    const anchor = sa.modules[0];
+    const row = anchor ? anchor.row + Math.round((point.y - anchor.y) / pitchY) : 0;
+    const col = anchor ? anchor.col + Math.round((point.x - anchor.x) / pitchX) : 0;
+
     const mod = {
       id: uid(), subArrayId: sa.id,
-      x: point.x, y: point.y, row: 0, col: 0,
+      x: point.x, y: point.y, row, col,
     };
     store.addModuleToSubArray(sa.id, mod);
   };

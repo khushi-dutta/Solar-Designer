@@ -236,7 +236,13 @@ export default function RoofMapper({ address, lat = 28.6139, lng = 77.209, onCha
                   <Select
                     size="small"
                     value={sec.structureType || 'roof'}
-                    onChange={(val) => updateSection(sec.id, { structureType: val })}
+                    onChange={(val) => {
+                      const updates: any = { structureType: val };
+                      if (val === 'carport' || val === 'bike_shelter') {
+                        updates.tiltDeg = 0;
+                      }
+                      updateSection(sec.id, updates);
+                    }}
                     className="w-full"
                     options={[
                       { label: '🏠 Standard Roof', value: 'roof' },

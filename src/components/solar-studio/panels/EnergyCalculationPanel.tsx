@@ -2,13 +2,30 @@
 // Energy Calculation Panel
 // =============================================================================
 
+import { useRef, useState } from 'react';
 import { Info } from 'lucide-react';
 import { useDesignStore, MODULE_DATABASE, INVERTER_DATABASE } from '../store/designStore';
 import { aggregateSystemYield, energyOptionsToYield } from '../engine/SystemYield';
+import { computeExceedance } from '../engine/YieldUncertainty';
 
 export default function EnergyCalculationPanel() {
   const store = useDesignStore();
   const { energyResults, subArrays, inverters } = store;
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const handleTMYFile = async (file: File) => {
+    const text = await file.text();
+    const res = store.importTMYWeather(text, file.name);
+    setImportMsg({ ok: res.ok, text: res.ok ? `${res.message}${res.warnings.length ? ' ⚠ ' + res.warnings.join(' ') : ''}` : res.message });
+    if (res.ok) handleCalculate();
+  };
+
+  // P50/P90 exceedance band for the calculated annual generation. Recomputed
+  // live from the stored annual figure + the resource-source uncertainty.
+  const exceedance = energyResults.calculated && energyResults.annualGenerationMWh > 0
+    ? computeExceedance(energyResults.annualGenerationMWh * 1000, !!store.weatherData.measuredResource)
+    : null;
 
   // Count modules
   const moduleCount = subArrays.reduce((sum, sa) => sum + sa.modules.length, 0);
@@ -40,6 +57,7 @@ export default function EnergyCalculationPanel() {
       solarAccessRun: store.solarAccessRun,
       annualConsumptionKwh: store.annualConsumptionKwh,
       totalInverterAcKw: totalInverterAcKw > 0 ? totalInverterAcKw : null,
+      measuredResource: store.weatherData.measuredResource,
       ...energyOptionsToYield(store.energyOptions),
     });
 
@@ -180,6 +198,30 @@ export default function EnergyCalculationPanel() {
               </span>
             </div>
           </div>
+
+          {/* P50/P90 exceedance band */}
+          {exceedance && (
+            <div style={{ marginBottom: 12, padding: '10px 12px', background: '#0f0f0f', border: '1px solid #2a2d3a', borderRadius: 6 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
+                <span style={{ color: '#94a3b8', fontSize: 12, fontWeight: 600 }}>Exceedance (bankability)</span>
+                <span title="P90 = the annual energy exceeded in 90% of years. Combined uncertainty of resource, transposition, soiling, degradation and availability."><Info size={12} color="#64748b" /></span>
+              </div>
+              {[
+                { label: 'P50 (median)', val: exceedance.p50Kwh, color: '#f59e0b' },
+                { label: 'P75', val: exceedance.p75Kwh, color: '#eab308' },
+                { label: 'P90 (bankable)', val: exceedance.p90Kwh, color: '#10b981' },
+                { label: 'P99 (worst-case)', val: exceedance.p99Kwh, color: '#94a3b8' },
+              ].map(row => (
+                <div key={row.label} style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 5 }}>
+                  <span style={{ color: '#cbd5e1', fontSize: 12 }}>{row.label}</span>
+                  <span style={{ color: row.color, fontSize: 13, fontWeight: 600 }}>{(row.val / 1000).toFixed(2)} MWh</span>
+                </div>
+              ))}
+              <div style={{ fontSize: 10, color: '#64748b', marginTop: 4 }}>
+                σ={(exceedance.sigmaFraction * 100).toFixed(1)}% · P90/P50={exceedance.p90OverP50.toFixed(3)} · {store.weatherData.measuredResource ? 'measured/TMY resource' : 'satellite climatology'}
+              </div>
+            </div>
+          )}
         </>
       )}
 
@@ -207,6 +249,40 @@ export default function EnergyCalculationPanel() {
             fontSize: 13,
           }}
         />
+      </div>
+
+      {/* Solar resource source + TMY import */}
+      <div style={{ marginBottom: 12, borderTop: '1px solid #2a2d3a', paddingTop: 12 }}>
+        <div style={{ color: '#94a3b8', fontSize: 12, fontWeight: 600, marginBottom: 8 }}>
+          Solar Resource
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+          <span style={{ color: '#cbd5e1', fontSize: 12 }}>Source</span>
+          <span style={{ color: store.weatherData.measuredResource ? '#10b981' : '#94a3b8', fontSize: 12, fontWeight: 600 }}>
+            {store.weatherData.importedFileName
+              ? `TMY: ${store.weatherData.importedFileName}`
+              : store.weatherData.source || 'Not fetched'}
+          </span>
+        </div>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".csv,.tmy,.epw,.txt"
+          style={{ display: 'none' }}
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) handleTMYFile(f); e.target.value = ''; }}
+        />
+        <button
+          onClick={() => fileInputRef.current?.click()}
+          style={{ width: '100%', padding: '8px 12px', background: 'transparent', border: '1px solid #2a2d3a', borderRadius: 6, color: '#cbd5e1', fontSize: 12, cursor: 'pointer' }}
+        >
+          Import TMY / hourly weather file (CSV)
+        </button>
+        <div style={{ fontSize: 10, color: '#64748b', marginTop: 6 }}>
+          NSRDB PSM3, PVGIS TMY or any hourly CSV with a GHI column. Tightens the P90 band with measured resource data.
+        </div>
+        {importMsg && (
+          <div style={{ fontSize: 11, color: importMsg.ok ? '#10b981' : '#ef4444', marginTop: 6 }}>{importMsg.text}</div>
+        )}
       </div>
 
       {/* Advanced model options */}
