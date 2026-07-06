@@ -73,6 +73,21 @@ export class DxfWriter {
     return this;
   }
 
+  /** Circular arc. Angles are in degrees, measured CCW from +X (DXF convention). */
+  arc(layer: string, center: Pt, radius: number, startAngle: number, endAngle: number): this {
+    this.track(center.x - radius, center.y - radius);
+    this.track(center.x + radius, center.y + radius);
+    this.push([0, 'ARC'], [8, layer], [10, center.x], [20, center.y], [30, 0], [40, radius], [50, startAngle], [51, endAngle]);
+    return this;
+  }
+
+  /** Single point marker. */
+  point(layer: string, pos: Pt): this {
+    this.track(pos.x, pos.y);
+    this.push([0, 'POINT'], [8, layer], [10, pos.x], [20, pos.y], [30, 0]);
+    return this;
+  }
+
   /** Single-line text. `align` sets the horizontal justification (72 group). */
   text(layer: string, pos: Pt, height: number, value: string, align: 'left' | 'center' | 'right' = 'left'): this {
     this.track(pos.x, pos.y);

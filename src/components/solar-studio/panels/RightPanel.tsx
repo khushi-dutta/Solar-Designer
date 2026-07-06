@@ -32,6 +32,8 @@ import { generateUnifiedProjectBOM } from '../engine/UnifiedBOMEngine';
 import { exportLayoutDxf } from '../engine/LayoutDxfExport';
 import { exportDrawingSetDxf } from '../engine/DrawingSetDxf';
 import { buildCalcReportHtml, openPrintableReport } from '../engine/StructuralCalcReport';
+import { buildFabricationDrawingSetHtml, buildFabricationDrawingSetHtmlForAll, type FabDrawingSubject } from '../engine/FabricationDrawingSet';
+import { exportFabricationDrawingSetDxf, exportFabricationDrawingSetDxfForAll } from '../engine/FabricationDrawingSetDxf';
 import { DEFAULT_SOIL_PROFILE } from '../engine/GeotechModel';
 
 import SunPathPanel from './SunPathPanel';
@@ -222,6 +224,14 @@ function DesignSummary() {
           <button className="panel-btn" style={{ gridColumn: 'span 2', background: '#0369a1', color: '#fff', border: 'none', marginBottom: 4 }}
             onClick={() => exportLayoutDxfFile(store, true)}>
             Download Drawing Set — Plan + Elevation + Section (DXF)
+          </button>
+          <button className="panel-btn" style={{ gridColumn: 'span 2', background: '#4338ca', color: '#fff', border: 'none', marginBottom: 4 }}
+            onClick={() => exportAllFabricationSets(store, 'pdf')}>
+            📐 Fabrication Drawing Set — All Arrays (PDF)
+          </button>
+          <button className="panel-btn" style={{ gridColumn: 'span 2', background: '#0d9488', color: '#fff', border: 'none', marginBottom: 4 }}
+            onClick={() => exportAllFabricationSets(store, 'cad')}>
+            ✏️ Fabrication Set — All Arrays → CAD Editor (DXF)
           </button>
           <div className="stat-card">
             <div className="stat-value" style={{ color: '#f8fafc' }}>{totalModules}</div>
@@ -1567,11 +1577,37 @@ function MountingStructurePanel({ subArray }: { subArray: DesignSubArray }) {
             ))}
             <button className="panel-btn" style={{ width: '100%', marginTop: 10, background: '#0e7490', color: '#fff', border: 'none' }}
               onClick={() => openPrintableReport(buildCalcReportHtml(structReport, {
-                projectName: store.projectConfig?.name,
+                projectName: (store.projectConfig as any)?.name,
                 location: store.weatherData.windZoneReference || undefined,
                 structureType: config.structureType,
               }))}>
               🖨 Print Calculation Report (PDF)
+            </button>
+          </>
+        )}
+
+        {assembly && spec && (
+          <>
+            <button className="panel-btn" style={{ width: '100%', marginTop: 8, background: '#4338ca', color: '#fff', border: 'none' }}
+              onClick={() => openPrintableReport(buildFabricationDrawingSetHtml(assembly, config, spec, subArray, {
+                projectName: (store.projectConfig as any)?.name,
+                location: store.weatherData.windZoneReference || undefined,
+              }))}>
+              📐 Fabrication Drawing Set (PDF)
+            </button>
+            <button className="panel-btn" style={{ width: '100%', marginTop: 6, background: '#0d9488', color: '#fff', border: 'none' }}
+              onClick={() => store.openInCadEditor(
+                exportFabricationDrawingSetDxf(assembly, config, spec, subArray, { projectName: (store.projectConfig as any)?.name }),
+                `${spec.model || 'mms'}-fabrication.dxf`,
+              )}>
+              ✏️ Edit Fabrication Set in CAD Editor (DXF)
+            </button>
+            <button className="panel-btn" style={{ width: '100%', marginTop: 6, background: '#334155', color: '#fff', border: 'none' }}
+              onClick={() => downloadDxf(
+                exportFabricationDrawingSetDxf(assembly, config, spec, subArray, { projectName: (store.projectConfig as any)?.name }),
+                `fabrication-${config.structureType}.dxf`,
+              )}>
+              ⬇ Download Fabrication Set (DXF)
             </button>
           </>
         )}
@@ -1907,6 +1943,49 @@ function csvEscape(value: string): string {
   return `"${value.replace(/"/g, '""')}"`;
 }
 
+function downloadDxf(text: string, filename: string) {
+  const blob = new Blob([text], { type: 'application/dxf' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+/** Build a fabrication-drawing subject (assembly + resolved config) per sub-array. */
+function collectFabricationSubjects(store: any): FabDrawingSubject[] {
+  const subjects: FabDrawingSubject[] = [];
+  for (const sa of store.subArrays) {
+    const spec = MODULE_DATABASE.find(m => m.id === sa.moduleSpecId);
+    if (!spec || !sa.modules?.length) continue;
+    const roof = store.roofs.find((r: any) => r.id === sa.roofId);
+    const siteLat = store.locationData?.lat ?? store.projectOrigin?.lat ?? store.latitude;
+    const siteLng = store.locationData?.lng ?? store.projectOrigin?.lng;
+    const baseElevationM = roof ? (roof.baseHeight || 0) + (roof.height || 3) + 0.2 : 0;
+    const assembly = generateStructure({ subArray: sa, moduleSpec: spec, pxPerMeter: store.pxPerMeter, baseElevationM, siteLat, siteLng, roof });
+    const config = resolveMountingConfig(sa, { lat: siteLat, lng: siteLng }, roof);
+    subjects.push({ assembly, config, moduleSpec: spec, subArray: sa });
+  }
+  return subjects;
+}
+
+function exportAllFabricationSets(store: any, format: 'pdf' | 'cad') {
+  try {
+    const subjects = collectFabricationSubjects(store);
+    if (subjects.length === 0) { alert('No mounting sub-arrays to draw. Place some modules first.'); return; }
+    const meta = { projectName: (store.projectConfig as any)?.name, location: store.weatherData?.windZoneReference || undefined };
+    if (format === 'pdf') {
+      openPrintableReport(buildFabricationDrawingSetHtmlForAll(subjects, meta));
+    } else {
+      store.openInCadEditor(exportFabricationDrawingSetDxfForAll(subjects, meta), `${(store.projectConfig as any)?.name || 'project'}-fabrication.dxf`);
+    }
+  } catch (e: any) {
+    alert('Error generating fabrication drawings: ' + e.message);
+    console.error(e);
+  }
+}
+
 function exportLayoutDxfFile(store: any, fullSet: boolean) {
   try {
     const systemKwp = store.subArrays.reduce((sum: number, sa: any) => {
@@ -1915,7 +1994,7 @@ function exportLayoutDxfFile(store: any, fullSet: boolean) {
     }, 0);
     const baseOpts = {
       pxPerMeter: store.pxPerMeter || 25,
-      projectName: store.projectConfig?.name,
+      projectName: (store.projectConfig as any)?.name,
       systemKwp,
       getModuleSpec: (id: string) => MODULE_DATABASE.find(m => m.id === id),
     };

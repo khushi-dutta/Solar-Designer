@@ -18,6 +18,7 @@ import TextFormatToolbar from '../../components/solar-studio/toolbar/TextFormatT
 import '../../components/solar-studio/StudioStyles.css';
 
 const ThreeJSView = lazy(() => import('../../components/solar-studio/views/ThreeJSView'));
+const CADEditorView = lazy(() => import('../../components/solar-studio/views/CADEditorView'));
 
 export default function StudioPage() {
   const { designId } = useParams<{ designId: string }>();
@@ -95,6 +96,16 @@ export default function StudioPage() {
           )}
 
           {store.viewMode === 'sld' && <SLDView />}
+
+          {store.viewMode === 'cad' && (
+            <Suspense fallback={
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%' }}>
+                <div style={{ color: '#64748b', fontSize: 14 }}>Loading CAD Editor...</div>
+              </div>
+            }>
+              <CADEditorView />
+            </Suspense>
+          )}
         </div>
 
         <RightPanel />
@@ -111,7 +122,7 @@ export default function StudioPage() {
         </button>
 
         <div className="mobile-nav-views">
-          {(['2d', '3d', 'sld'] as const).map(mode => (
+          {(['2d', '3d', 'sld', 'cad'] as const).map(mode => (
             <button
               key={mode}
               className={`mobile-nav-view-btn ${store.viewMode === mode ? 'active' : ''}`}
