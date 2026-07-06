@@ -33,7 +33,10 @@ function row(label: string, value: string): string {
 /** Build the full calculation-report HTML for a structural report. */
 export function buildCalcReportHtml(report: StructuralReport, meta: CalcReportMeta = {}): string {
   const date = meta.date || new Date().toISOString().slice(0, 10);
-  const anyFail = report.checks.some(c => c.status === 'FAIL');
+  const anyFail = report.checks.some(c => c.status === 'FAIL')
+    || report.connections?.status === 'FAIL'
+    || report.geotechnical?.status === 'FAIL'
+    || report.trackerDynamics?.status === 'FAIL';
 
   const windRows = [
     row('Basic wind speed Vb', `${report.basicWindSpeedMs} m/s`),
@@ -64,6 +67,11 @@ export function buildCalcReportHtml(report: StructuralReport, meta: CalcReportMe
     row('Uplift per support', `${report.upliftPerSupportKN} kN`),
   ].join('');
 
+  const snowRows = report.snowCases?.map(c => `
+    <tr><td>${esc(c.name.replaceAll('_', ' '))}${c.governing ? ' (governing)' : ''}</td>
+      <td class="num">${c.pressurePa} Pa</td><td class="num">${Math.round(c.coverageFraction * 100)}%</td>
+      <td class="num">${c.equivalentPressurePa} Pa</td></tr>`).join('') ?? '';
+
   const comboItems = report.combos.map(c => `<li>${esc(c)}</li>`).join('');
 
   const checkRows = report.checks.map(c => `
@@ -77,8 +85,86 @@ export function buildCalcReportHtml(report: StructuralReport, meta: CalcReportMe
       <td class="status ${c.status === 'FAIL' ? 'fail' : 'pass'}">${esc(c.status)}</td>
     </tr>`).join('');
 
+  const connectionRows = report.connections ? [
+    ...report.connections.boltGroups.map(b => `
+      <tr class="${b.status === 'FAIL' ? 'fail' : ''}">
+        <td>${esc(b.connection.replaceAll('_', ' '))}</td><td>bolts</td>
+        <td>${b.boltsPerConnection} x M${b.diameterMm} ${esc(b.grade)}</td>
+        <td class="num">${Math.round(b.interaction * 100)}%</td>
+        <td class="status ${b.status === 'FAIL' ? 'fail' : 'pass'}">${b.status}</td>
+      </tr>`),
+    ...report.connections.welds.map(w => `
+      <tr class="${w.status === 'FAIL' ? 'fail' : ''}">
+        <td>${esc(w.connection.replaceAll('_', ' '))}</td><td>fillet weld</td>
+        <td>${w.filletSizeMm} mm / ${w.effectiveLengthMm} mm effective</td>
+        <td class="num">${Math.round(w.utilization * 100)}%</td>
+        <td class="status ${w.status === 'FAIL' ? 'fail' : 'pass'}">${w.status}</td>
+      </tr>`),
+    ...(report.connections.basePlate ? [`
+      <tr class="${report.connections.basePlate.status === 'FAIL' ? 'fail' : ''}">
+        <td>column base</td><td>base plate</td>
+        <td>${report.connections.basePlate.widthMm} x ${report.connections.basePlate.lengthMm} x ${report.connections.basePlate.thicknessMm} mm</td>
+        <td class="num">${Math.round(Math.max(report.connections.basePlate.bearingUtilization, report.connections.basePlate.plateUtilization, report.connections.basePlate.anchorUtilization) * 100)}%</td>
+        <td class="status ${report.connections.basePlate.status === 'FAIL' ? 'fail' : 'pass'}">${report.connections.basePlate.status}</td>
+      </tr>`] : []),
+    ...report.connections.clamps.map(c => `
+      <tr class="${c.status === 'FAIL' ? 'fail' : ''}">
+        <td>${c.kind} clamp</td><td>pull-out</td>
+        <td>${c.pullOutDemandKN} / ${c.pullOutCapacityKN} kN</td>
+        <td class="num">${Math.round(c.utilization * 100)}%</td>
+        <td class="status ${c.status === 'FAIL' ? 'fail' : 'pass'}">${c.status}</td>
+      </tr>`),
+  ].join('') : '';
+
+  const connectionSection = report.connections ? `
+    <h2>6. Connection Design - IS 800 Clause 10</h2>
+    <table class="checks">
+      <tr><th>Connection</th><th>Check</th><th>Design</th><th>Util.</th><th>Result</th></tr>
+      ${connectionRows}
+    </table>
+    <ul>${report.connections.assumptions.map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : '';
+
+  const thermalSection = report.thermalExpansion ? `
+    <h3>Thermal Movement</h3>
+    <table class="params">
+      ${row('As-drawn table footprint', report.tableFootprint ? `${report.tableFootprint.widthM} x ${report.tableFootprint.heightM} m (${report.tableFootprint.moduleCount} modules)` : 'Not available')}
+      ${row('Temperature range / movement', `${report.thermalExpansion.temperatureRangeC} C / ${report.thermalExpansion.movementMm} mm`)}
+      ${row('Maximum uninterrupted segment', `${report.thermalExpansion.maxSegmentLengthM} m`)}
+      ${row('Expansion joints / minimum gap', `${report.thermalExpansion.expansionJointCount} / ${report.thermalExpansion.minimumJointGapMm} mm`)}
+    </table>` : '';
+
+  const trackerSection = report.trackerDynamics ? `
+    <h2>8. Tracker Dynamics, Stow &amp; Fatigue</h2>
+    <table class="params">
+      ${row('Bending / torsional frequency', `${report.trackerDynamics.bendingFrequencyHz} / ${report.trackerDynamics.torsionalFrequencyHz} Hz`)}
+      ${row('Design wind speed', `${report.trackerDynamics.designWindMs} m/s`)}
+      ${row('Vortex / galloping / flutter threshold', `${report.trackerDynamics.criticalVortexWindMs} / ${report.trackerDynamics.gallopingOnsetWindMs} / ${report.trackerDynamics.flutterScreenWindMs} m/s`)}
+      ${row('Stow angle', `${report.trackerDynamics.stowAngleDeg} deg`)}
+      ${row('Bearing / drive fatigue utilization', `${Math.round(report.trackerDynamics.bearingFatigueUtilization * 100)}% / ${Math.round(report.trackerDynamics.driveFatigueUtilization * 100)}%`)}
+      ${row('Governing check', `${report.trackerDynamics.governing.toUpperCase()} - ${report.trackerDynamics.status}`)}
+    </table>
+    <table class="checks">
+      <tr><th>Case</th><th>Angle</th><th>Pressure</th><th>Drive torque</th></tr>
+      ${report.trackerDynamics.windCases.map(c => `<tr><td>${c.label}</td><td>${c.angleDeg} deg</td><td>${c.pressureKPa} kPa</td><td>${c.torquePerDriveKNm} kNm</td></tr>`).join('')}
+    </table>
+    <ul>${report.trackerDynamics.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : '';
+
+  const geotechnicalSection = report.geotechnical ? `
+    <h2>9. Geotechnical Foundation Design</h2>
+    <table class="params">
+      ${row('Method', report.geotechnical.method)}
+      ${row('Foundation / design depth', `${report.geotechnical.foundationType} / ${report.geotechnical.designDepthM} m`)}
+      ${row('Allowable compression', `${report.geotechnical.allowableCompressionKN} kN`)}
+      ${row('Allowable uplift', `${report.geotechnical.allowableUpliftKN} kN`)}
+      ${row('Allowable lateral', `${report.geotechnical.allowableLateralKN} kN`)}
+      ${report.geotechnical.allowableBearingKPa !== undefined ? row('Applied / allowable bearing', `${report.geotechnical.bearingPressureKPa} / ${report.geotechnical.allowableBearingKPa} kPa`) : ''}
+      ${report.geotechnical.settlementMm !== undefined ? row('Estimated immediate settlement', `${report.geotechnical.settlementMm} mm`) : ''}
+      ${row('Governing check', `${report.geotechnical.governing.toUpperCase()} - ${report.geotechnical.status}`)}
+    </table>
+    <ul>${report.geotechnical.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : '';
+
   const terrainSection = report.terrain ? `
-    <h2>7. Terrain &amp; Pile Schedule</h2>
+    <h2>10. Terrain &amp; Pile Schedule</h2>
     <table class="params">
       ${row('Ground slope', `${report.terrain.slopePercent}% @ ${report.terrain.slopeAzimuthDeg}°`)}
       ${row('Ground relief across array', `${report.terrain.groundReliefM} m`)}
@@ -103,6 +189,7 @@ export function buildCalcReportHtml(report: StructuralReport, meta: CalcReportMe
   .titleblock div { border-bottom: 1px dotted #ccc; padding: 2px 0; }
   .titleblock b { color: #333; }
   h2 { font-size: 14px; color: #0e7490; border-bottom: 1px solid #ddd; padding-bottom: 3px; margin: 20px 0 8px; }
+  h3 { font-size: 12px; color: #0e7490; margin: 12px 0 6px; }
   table { border-collapse: collapse; width: 100%; }
   table.params td { padding: 3px 6px; border-bottom: 1px solid #f0f0f0; }
   table.params td.lbl { color: #555; width: 55%; }
@@ -151,6 +238,7 @@ export function buildCalcReportHtml(report: StructuralReport, meta: CalcReportMe
 
   <h2>3. Design Loads</h2>
   <table class="params">${loadRows}</table>
+  ${snowRows ? `<h3>Snow Distribution Cases</h3><table class="checks"><tr><th>Case</th><th>Local pressure</th><th>Coverage</th><th>Equivalent pressure</th></tr>${snowRows}</table>` : ''}
 
   <h2>4. Load Combinations — IS 800 (Limit State)</h2>
   <ul>${comboItems}</ul>
@@ -161,8 +249,13 @@ export function buildCalcReportHtml(report: StructuralReport, meta: CalcReportMe
     ${checkRows}
   </table>
 
-  <h2>6. Analysis Notes</h2>
+  ${connectionSection}
+  ${thermalSection}
+
+  <h2>7. Analysis Notes</h2>
   <ul>${notesItems}</ul>
+  ${trackerSection}
+  ${geotechnicalSection}
   ${terrainSection}
 
   <div class="signoff">

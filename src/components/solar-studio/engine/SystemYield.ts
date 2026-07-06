@@ -14,6 +14,8 @@
 import { calculateEnergyYield, indiaMonthlySoilingLossPct } from './EnergyYield';
 import { computeExceedance, type ExceedanceResult } from './YieldUncertainty';
 import type { DesignSubArray, ModuleSpec } from '../store/types';
+import { calculateHourlyYield } from './HourlyYield';
+import type { HourlyWeatherRecord } from './TMYImport';
 
 /** Advanced energy-model toggles as stored on the design (see store energyOptions). */
 export interface EnergyOptions {
@@ -83,6 +85,8 @@ export interface SystemYieldInput {
    * false (satellite climatology).
    */
   measuredResource?: boolean;
+  /** Retained TMY rows; when present, selects the full hourly engine. */
+  hourlyWeather?: HourlyWeatherRecord[] | null;
 }
 
 export interface SystemYieldResult {
@@ -111,6 +115,10 @@ export interface SystemYieldResult {
    * an imported measured/TMY dataset.
    */
   exceedance: ExceedanceResult;
+  model: 'hourly-8760' | 'monthly-representative';
+  simulatedHours: number;
+  inverterLossPct: number;
+  temperatureLossPct: number;
 }
 
 /**
@@ -153,6 +161,7 @@ export function aggregateSystemYield(input: SystemYieldInput): SystemYieldResult
     monthlySoilingLossPct,
     bifacialityOverride,
     measuredResource,
+    hourlyWeather,
   } = input;
 
   let annualKwh = 0;
@@ -161,6 +170,9 @@ export function aggregateSystemYield(input: SystemYieldInput): SystemYieldResult
   let poaWeightedSum = 0; // Σ(POA_annual × kWp) → reference yield for PR
   let unclippedAnnualKwh = 0; // Σ DC-side annual before clipping (for system clip %)
   const monthlyKwh = new Array(12).fill(0);
+  const useHourly = !!hourlyWeather && hourlyWeather.length >= 4000;
+  let inverterLossWeighted = 0;
+  let temperatureLossWeighted = 0;
 
   // Total system DC capacity is needed up front to allocate the inverter AC
   // limit across sub-arrays in proportion to their DC size.
@@ -181,7 +193,7 @@ export function aggregateSystemYield(input: SystemYieldInput): SystemYieldResult
       ? totalInverterAcKw * (saKw / systemDcKw)
       : undefined;
 
-    const r = calculateEnergyYield({
+    const common = {
       panelCount: sa.modules.length,
       moduleWattage: spec.wattage,
       latitude,
@@ -200,12 +212,21 @@ export function aggregateSystemYield(input: SystemYieldInput): SystemYieldResult
       bifacialClearanceM: sa.mountHeight || undefined,
       horizonProfile: horizonProfile ?? undefined,
       monthlySoilingLossPct: monthlySoilingLossPct ?? undefined,
-    });
+    };
+    const r = useHourly
+      ? calculateHourlyYield({
+          ...common,
+          weather: hourlyWeather!,
+          systemLosses: 0.10,
+        })
+      : calculateEnergyYield(common);
 
     annualKwh += r.annualKwh;
     totalKw += saKw;
     lifetimeGeneration += r.lifetimeGeneration;
     poaWeightedSum += r.poaAnnualKwhPerM2 * saKw;
+    if ('inverterLossPct' in r) inverterLossWeighted += r.inverterLossPct * r.annualKwh;
+    if ('temperatureLossPct' in r) temperatureLossWeighted += r.temperatureLossPct * r.annualKwh;
     // Reconstruct the unclipped DC-side annual for this sub-array.
     unclippedAnnualKwh += r.clippingLossPct > 0
       ? r.annualKwh / (1 - r.clippingLossPct / 100)
@@ -241,5 +262,9 @@ export function aggregateSystemYield(input: SystemYieldInput): SystemYieldResult
     clippingLossPct,
     energyOffsetPct,
     exceedance,
+    model: useHourly ? 'hourly-8760' : 'monthly-representative',
+    simulatedHours: useHourly ? hourlyWeather!.length : 12,
+    inverterLossPct: annualKwh > 0 ? inverterLossWeighted / annualKwh : 0,
+    temperatureLossPct: annualKwh > 0 ? temperatureLossWeighted / annualKwh : 0,
   };
 }

@@ -29,6 +29,20 @@ export interface TMYParseResult extends WeatherResult {
   formatDetected: string;
   /** Non-fatal warnings (e.g. missing temperature column). */
   warnings: string[];
+  /** Validated hourly records retained for the 8760 simulation. */
+  hourly: HourlyWeatherRecord[];
+}
+
+export interface HourlyWeatherRecord {
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  ghiWm2: number;
+  dniWm2?: number;
+  dhiWm2?: number;
+  tempC?: number;
+  windSpeedMs?: number;
 }
 
 export class TMYParseError extends Error {
@@ -41,8 +55,14 @@ export class TMYParseError extends Error {
 interface ColumnMap {
   ghi: number;
   month?: number;
+  day?: number;
+  hour?: number;
+  minute?: number;
   temp?: number;
   timestamp?: number;
+  dni?: number;
+  dhi?: number;
+  wind?: number;
 }
 
 const DAYS_IN_MONTH = ENERGY_DAYS_IN_MONTH;
@@ -68,7 +88,7 @@ function findHeaderRow(lines: string[][]): number {
 }
 
 function mapColumns(header: string[]): ColumnMap {
-  let ghi = -1, month = -1, temp = -1, timestamp = -1;
+  let ghi = -1, month = -1, day = -1, hour = -1, minute = -1, temp = -1, timestamp = -1, dni = -1, dhi = -1, wind = -1;
   for (let i = 0; i < header.length; i++) {
     const cell = header[i];
     // GHI must not be a beam/diffuse column
@@ -77,11 +97,49 @@ function mapColumns(header: string[]): ColumnMap {
       ghi = i;
     }
     if (month < 0 && headerMatches(cell, ['month', 'mo', 'mon'])) month = i;
+    if (day < 0 && headerMatches(cell, ['day', 'dy'])) day = i;
+    if (hour < 0 && headerMatches(cell, ['hour', 'hr'])) hour = i;
+    if (minute < 0 && headerMatches(cell, ['minute', 'min'])) minute = i;
     if (temp < 0 && headerMatches(cell, ['temperature', 'temp', 't2m', 'tamb', 'drybulb', 'airtemp'])) temp = i;
     if (timestamp < 0 && headerMatches(cell, ['time', 'timestamp', 'datetime', 'date', 'periodend'])) timestamp = i;
+    if (dni < 0 && headerMatches(cell, ['dni', 'gb(n)', 'directnormal', 'beamnormal'])) dni = i;
+    if (dhi < 0 && headerMatches(cell, ['dhi', 'gd(h)', 'diffusehorizontal'])) dhi = i;
+    if (wind < 0 && headerMatches(cell, ['windspeed', 'wind_speed', 'ws10m', 'ws'])) wind = i;
   }
   if (ghi < 0) throw new TMYParseError('Could not find a GHI (global horizontal irradiance) column in the file.');
-  return { ghi, month: month >= 0 ? month : undefined, temp: temp >= 0 ? temp : undefined, timestamp: timestamp >= 0 ? timestamp : undefined };
+  return {
+    ghi, month: month >= 0 ? month : undefined, day: day >= 0 ? day : undefined,
+    hour: hour >= 0 ? hour : undefined, minute: minute >= 0 ? minute : undefined,
+    temp: temp >= 0 ? temp : undefined, timestamp: timestamp >= 0 ? timestamp : undefined,
+    dni: dni >= 0 ? dni : undefined, dhi: dhi >= 0 ? dhi : undefined, wind: wind >= 0 ? wind : undefined,
+  };
+}
+
+function calendarFields(row: string[], cols: ColumnMap, rowIndex: number): { month: number; day: number; hour: number; minute: number } | null {
+  const month = monthOfRow(row, cols, rowIndex);
+  if (month === null) return null;
+  let day = cols.day !== undefined ? parseInt(row[cols.day], 10) : NaN;
+  let hour = cols.hour !== undefined ? parseInt(row[cols.hour], 10) : NaN;
+  let minute = cols.minute !== undefined ? parseInt(row[cols.minute], 10) : 0;
+  if (cols.timestamp !== undefined) {
+    const raw = row[cols.timestamp];
+    const match = raw.match(/(?:^|\D)(\d{4})[-/]?(\d{2})[-/]?(\d{2})[T\s:]?(\d{2})?:?(\d{2})?/);
+    if (match) {
+      if (!Number.isFinite(day)) day = parseInt(match[3], 10);
+      if (!Number.isFinite(hour) && match[4]) hour = parseInt(match[4], 10);
+      if ((!Number.isFinite(minute) || minute === 0) && match[5]) minute = parseInt(match[5], 10);
+    }
+  }
+  if (!Number.isFinite(day)) {
+    const hourInMonth = rowIndex - DAYS_IN_MONTH.slice(0, month - 1).reduce((s, d) => s + d * 24, 0);
+    day = Math.floor(Math.max(0, hourInMonth) / 24) + 1;
+  }
+  if (!Number.isFinite(hour)) hour = rowIndex % 24;
+  if (!Number.isFinite(minute)) minute = 0;
+  return {
+    month, day: Math.min(DAYS_IN_MONTH[month - 1], Math.max(1, day)),
+    hour: Math.min(23, Math.max(0, hour)), minute: Math.min(59, Math.max(0, minute)),
+  };
 }
 
 /** Extract the 1-based month (1–12) from a data row. */
@@ -158,6 +216,7 @@ export function parseTMY(text: string, lat: number, lng: number): TMYParseResult
   const tempSum = new Array(12).fill(0);
   const tempCount = new Array(12).fill(0);
   let rowsParsed = 0;
+  const hourly: HourlyWeatherRecord[] = [];
 
   for (let i = headerIdx + 1; i < cells.length; i++) {
     const row = cells[i];
@@ -165,15 +224,26 @@ export function parseTMY(text: string, lat: number, lng: number): TMYParseResult
     const ghiVal = parseFloat(row[cols.ghi]);
     if (!isFinite(ghiVal)) continue; // preamble / blank / non-numeric
 
-    const month = monthOfRow(row, cols, rowsParsed);
-    if (month === null) continue;
+    const calendar = calendarFields(row, cols, rowsParsed);
+    if (!calendar) continue;
+    const month = calendar.month;
 
     // GHI in an hourly file is an average W/m² over the hour ⇒ Wh/m² for 1h.
     ghiSumWh[month - 1] += Math.max(0, ghiVal);
+    let tempC: number | undefined;
     if (cols.temp !== undefined) {
       const t = parseFloat(row[cols.temp]);
-      if (isFinite(t) && t > -60 && t < 70) { tempSum[month - 1] += t; tempCount[month - 1]++; }
+      if (isFinite(t) && t > -60 && t < 70) { tempC = t; tempSum[month - 1] += t; tempCount[month - 1]++; }
     }
+    const optional = (idx: number | undefined) => idx === undefined ? undefined : Number.parseFloat(row[idx]);
+    const dni = optional(cols.dni), dhi = optional(cols.dhi), wind = optional(cols.wind);
+    hourly.push({
+      ...calendar, ghiWm2: Math.max(0, ghiVal),
+      dniWm2: Number.isFinite(dni) ? Math.max(0, dni!) : undefined,
+      dhiWm2: Number.isFinite(dhi) ? Math.max(0, dhi!) : undefined,
+      tempC,
+      windSpeedMs: Number.isFinite(wind) ? Math.max(0, wind!) : undefined,
+    });
     rowsParsed++;
   }
 
@@ -203,6 +273,7 @@ export function parseTMY(text: string, lat: number, lng: number): TMYParseResult
     rowsParsed,
     formatDetected: describeFormat(cols, cells[headerIdx]),
     warnings,
+    hourly,
   };
 }
 

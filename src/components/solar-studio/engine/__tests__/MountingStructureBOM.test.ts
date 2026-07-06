@@ -110,6 +110,28 @@ describe('Structure BOM — all structure types', () => {
     expect(find(bom, 'End Clamps')!.quantity).toBe(4);
   });
 
+  it('structural analysis uses the actual partial-table footprint', () => {
+    const sa = makeSubArray('fixed_tilt_double', 3, 5);
+    sa.modules = buildModules(1, 3, 'portrait');
+    const assembly = generateStructure({
+      subArray: sa, moduleSpec: MODULE_SPEC, pxPerMeter: PX_PER_METER,
+      baseElevationM: 0, siteLat: 28.6, siteLng: 77.2,
+    });
+    expect(assembly.structuralReport!.tableFootprint!.moduleCount).toBe(3);
+    expect(assembly.structuralReport!.tableFootprint!.widthM).toBeLessThan(4);
+    expect(assembly.structuralReport!.tableFootprint!.heightM).toBeCloseTo(MODULE_SPEC.lengthMm / 1000, 2);
+  });
+
+  it('long tables add calculated thermal expansion joint kits to the BOM', () => {
+    const sa = makeSubArray('fixed_tilt_double', 2, 30, {
+      mountingConfig: { structureType: 'fixed_tilt_double', maxExpansionLengthM: 20 } as any,
+    });
+    const bom = bomFor(sa);
+    const joint = find(bom, 'Thermal Expansion Joint');
+    expect(joint).toBeDefined();
+    expect(joint!.quantity).toBeGreaterThan(0);
+  });
+
   it('bolt sets scale linearly with structural members (regression: was quadratic)', () => {
     const small = bomFor(makeSubArray('fixed_tilt_double', 2, 4));
     const big = bomFor(makeSubArray('fixed_tilt_double', 2, 16));

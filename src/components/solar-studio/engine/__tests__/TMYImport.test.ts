@@ -51,6 +51,8 @@ describe('parseTMY', () => {
     const temp = [14, 18, 24, 30, 34, 33, 30, 29, 28, 26, 20, 15];
     const r = parseTMY(makeNsrdb(ghi, temp), 28.6, 77.2);
     expect(r.rowsParsed).toBe(8760); // 365-day synthetic file (28-day Feb)
+    expect(r.hourly).toHaveLength(8760);
+    expect(r.hourly[0]).toMatchObject({ month: 1, day: 1, hour: 0, ghiWm2: 0, tempC: 14 });
     expect(r.formatDetected).toBe('NSRDB PSM3');
     for (let m = 0; m < 12; m++) {
       expect(r.monthlyGhi[m]).toBeCloseTo(ghi[m], 1);

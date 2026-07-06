@@ -17,6 +17,8 @@ import type {
   MountingStructureType,
   TreeModelType,
   Point2D,
+  SoilProfile,
+  SoilType,
 } from '../store/types';
 import { DEFAULT_MOUNTING_CONFIGS } from '../store/types';
 import { uid, polygonArea, shadowFreeRowSpacing, obstructionToPolygon, insetPolygon, insetPolygonPerEdge } from '../utils/geometry';
@@ -30,6 +32,7 @@ import { generateUnifiedProjectBOM } from '../engine/UnifiedBOMEngine';
 import { exportLayoutDxf } from '../engine/LayoutDxfExport';
 import { exportDrawingSetDxf } from '../engine/DrawingSetDxf';
 import { buildCalcReportHtml, openPrintableReport } from '../engine/StructuralCalcReport';
+import { DEFAULT_SOIL_PROFILE } from '../engine/GeotechModel';
 
 import SunPathPanel from './SunPathPanel';
 import EnergyCalculationPanel from './EnergyCalculationPanel';
@@ -187,6 +190,7 @@ function DesignSummary() {
         return spec ? sum + spec.capacityKw * (inv.quantity || 1) : sum;
       }, 0) || null,
       measuredResource: store.weatherData.measuredResource,
+      hourlyWeather: store.weatherData.hourly,
       ...energyOptionsToYield(store.energyOptions),
     });
 
@@ -200,7 +204,7 @@ function DesignSummary() {
       specificYield: y.specificYield,
       exceedance: y.exceedance,
     };
-  }, [totalModules, store.subArrays, effectiveInverters, store.latitude, store.solarAccess, store.solarAccessRun, store.weatherData.monthlyClearness, store.weatherData.monthlyTempC, store.weatherData.albedo, store.weatherData.measuredResource, store.energyOptions]);
+  }, [totalModules, store.subArrays, effectiveInverters, store.latitude, store.solarAccess, store.solarAccessRun, store.weatherData.monthlyClearness, store.weatherData.monthlyTempC, store.weatherData.albedo, store.weatherData.measuredResource, store.weatherData.hourly, store.energyOptions]);
 
   return (
     <div className="studio-right-panel">
@@ -1474,6 +1478,27 @@ function MountingStructurePanel({ subArray }: { subArray: DesignSubArray }) {
                 </span>
               </div>
             ))}
+            {structReport.snowCases && structReport.snowCases.some(c => c.pressurePa > 0) && (
+              <>
+                <div className="panel-section-title" style={{ marginTop: 12 }}>Snow Load Cases</div>
+                {structReport.snowCases.map(c => (
+                  <div key={c.name} className="panel-field-row">
+                    <span className="panel-label" style={{ textTransform: 'capitalize' }}>{c.name.replaceAll('_', ' ')}</span>
+                    <span style={{ fontSize: 11, color: c.governing ? '#f59e0b' : '#e5e5e5' }}>
+                      {(c.pressurePa / 1000).toFixed(2)} kPa{c.governing ? ' GOV' : ''}
+                    </span>
+                  </div>
+                ))}
+              </>
+            )}
+            {structReport.thermalExpansion && (
+              <div className="panel-field-row">
+                <span className="panel-label">Thermal joints / movement</span>
+                <span style={{ fontSize: 11, color: '#e5e5e5' }}>
+                  {structReport.thermalExpansion.expansionJointCount} / {structReport.thermalExpansion.movementMm}mm
+                </span>
+              </div>
+            )}
             {structReport.terrain && (
               <>
                 <div className="panel-section-title" style={{ marginTop: 12 }}>Terrain (Pile Schedule)</div>
@@ -1488,6 +1513,52 @@ function MountingStructurePanel({ subArray }: { subArray: DesignSubArray }) {
                 <div className="panel-field-row">
                   <span className="panel-label">Cut/fill est.</span>
                   <span style={{ fontSize: 11, color: '#e5e5e5' }}>{structReport.terrain.cutFillVolumeM3} m³</span>
+                </div>
+              </>
+            )}
+            {structReport.geotechnical && (
+              <>
+                <div className="panel-section-title" style={{ marginTop: 12 }}>Geotechnical</div>
+                <div className="panel-field-row">
+                  <span className="panel-label">Capacity status</span>
+                  <span style={{ fontSize: 11, fontWeight: 600, color: structReport.geotechnical.status === 'PASS' ? '#4ade80' : '#ef4444' }}>
+                    {structReport.geotechnical.governing.toUpperCase()} {structReport.geotechnical.status}
+                  </span>
+                </div>
+                <div className="panel-field-row">
+                  <span className="panel-label">Allow. uplift / lateral</span>
+                  <span style={{ fontSize: 11, color: '#e5e5e5' }}>
+                    {structReport.geotechnical.allowableUpliftKN} / {structReport.geotechnical.allowableLateralKN} kN
+                  </span>
+                </div>
+                {structReport.geotechnical.settlementMm !== undefined && (
+                  <div className="panel-field-row">
+                    <span className="panel-label">Settlement</span>
+                    <span style={{ fontSize: 11, color: '#e5e5e5' }}>{structReport.geotechnical.settlementMm} mm</span>
+                  </div>
+                )}
+              </>
+            )}
+            {structReport.trackerDynamics && (
+              <>
+                <div className="panel-section-title" style={{ marginTop: 12 }}>Tracker Dynamics</div>
+                <div className="panel-field-row">
+                  <span className="panel-label">Bending / torsion</span>
+                  <span style={{ fontSize: 11, color: '#e5e5e5' }}>
+                    {structReport.trackerDynamics.bendingFrequencyHz} / {structReport.trackerDynamics.torsionalFrequencyHz} Hz
+                  </span>
+                </div>
+                <div className="panel-field-row">
+                  <span className="panel-label">Aeroelastic status</span>
+                  <span style={{ fontSize: 11, fontWeight: 600, color: structReport.trackerDynamics.status === 'PASS' ? '#4ade80' : '#ef4444' }}>
+                    {structReport.trackerDynamics.governing.replace('_', ' ').toUpperCase()} {structReport.trackerDynamics.status}
+                  </span>
+                </div>
+                <div className="panel-field-row">
+                  <span className="panel-label">Bearing / drive fatigue</span>
+                  <span style={{ fontSize: 11, color: '#e5e5e5' }}>
+                    {Math.round(structReport.trackerDynamics.bearingFatigueUtilization * 100)}% / {Math.round(structReport.trackerDynamics.driveFatigueUtilization * 100)}%
+                  </span>
                 </div>
               </>
             )}
@@ -1514,13 +1585,39 @@ function MountingStructurePanel({ subArray }: { subArray: DesignSubArray }) {
           onChange={groundClearanceM => updateConfig({ groundClearanceM })} />
         <NumberField label="Leg spacing (m)" value={config.legSpacingM} min={0.5} step={0.1}
           onChange={legSpacingM => updateConfig({ legSpacingM })} />
+        <div className="panel-section-title" style={{ marginTop: 12 }}>Snow &amp; Thermal</div>
+        <NumberField label="Snow load (kPa)" value={config.snowLoadKPa} min={0} step={0.1}
+          onChange={snowLoadKPa => updateConfig({ snowLoadKPa })} />
+        <NumberField label="Drift factor" value={config.snowDriftFactor ?? 2} min={1} max={5} step={0.1}
+          onChange={snowDriftFactor => updateConfig({ snowDriftFactor })} />
+        <NumberField label="Snow imbalance" value={config.unbalancedSnowFactor ?? 0.5} min={0} max={0.9} step={0.1}
+          onChange={unbalancedSnowFactor => updateConfig({ unbalancedSnowFactor })} />
+        <NumberField label="Temperature range (C)" value={config.temperatureRangeC ?? 60} min={0} max={120} step={5}
+          onChange={temperatureRangeC => updateConfig({ temperatureRangeC })} />
+        <NumberField label="Max rail segment (m)" value={config.maxExpansionLengthM ?? (config.material === 'aluminum' ? 24 : 30)} min={5} max={60} step={1}
+          onChange={maxExpansionLengthM => updateConfig({ maxExpansionLengthM })} />
         {config.structureType === 'east_west' && (
           <NumberField label="E-W tilt (deg)" value={config.ewTiltDeg ?? 10} min={0} max={30} step={1}
             onChange={ewTiltDeg => updateConfig({ ewTiltDeg })} />
         )}
         {config.structureType === 'sat_single_axis' && (
-          <NumberField label="Drive aisle (m)" value={config.driveAisleWidthM ?? 1} min={0} step={0.1}
-            onChange={driveAisleWidthM => updateConfig({ driveAisleWidthM })} />
+          <>
+            <NumberField label="Drive aisle (m)" value={config.driveAisleWidthM ?? 1} min={0} step={0.1}
+              onChange={driveAisleWidthM => updateConfig({ driveAisleWidthM })} />
+            <div className="panel-section-title" style={{ marginTop: 12 }}>Tracker Stow &amp; Fatigue</div>
+            <NumberField label="Tracker angle (deg)" value={config.trackerRotationDeg ?? 0} min={-60} max={60} step={1}
+              onChange={trackerRotationDeg => updateConfig({ trackerRotationDeg })} />
+            <NumberField label="Stow angle (deg)" value={config.trackerStowAngleDeg ?? 0} min={-60} max={60} step={1}
+              onChange={trackerStowAngleDeg => updateConfig({ trackerStowAngleDeg })} />
+            <NumberField label="Damping ratio" value={config.trackerDampingRatio ?? 0.02} min={0.005} max={0.2} step={0.005}
+              onChange={trackerDampingRatio => updateConfig({ trackerDampingRatio })} />
+            <NumberField label="Cycles / day" value={config.trackerFatigueCyclesPerDay ?? 2} min={0.1} max={20} step={0.5}
+              onChange={trackerFatigueCyclesPerDay => updateConfig({ trackerFatigueCyclesPerDay })} />
+            <NumberField label="Bearing rating (kNm)" value={config.bearingRatedTorqueKNm ?? 12} min={0.1} step={1}
+              onChange={bearingRatedTorqueKNm => updateConfig({ bearingRatedTorqueKNm })} />
+            <NumberField label="Drive rating (kNm)" value={config.driveRatedTorqueKNm ?? 35} min={0.1} step={1}
+              onChange={driveRatedTorqueKNm => updateConfig({ driveRatedTorqueKNm })} />
+          </>
         )}
 
         <div className="panel-section-title" style={{ marginTop: 12 }}>Foundation</div>
@@ -1533,6 +1630,12 @@ function MountingStructurePanel({ subArray }: { subArray: DesignSubArray }) {
         </div>
         <NumberField label="Depth (m)" value={config.foundationDepthM} min={0} step={0.1}
           onChange={foundationDepthM => updateConfig({ foundationDepthM })} />
+        {['fixed_tilt_single', 'fixed_tilt_double', 'east_west', 'sat_single_axis'].includes(config.structureType) && (
+          <SoilProfileEditor
+            profile={config.soilProfile}
+            onChange={soilProfile => updateConfig({ soilProfile })}
+          />
+        )}
         {['fixed_tilt_single', 'fixed_tilt_double', 'east_west', 'sat_single_axis'].includes(config.structureType) && (
           <>
             {store.demInfo ? (
@@ -1676,6 +1779,82 @@ function NumberField({ label, value, onChange, min, max, step }: { label: string
       <span className="panel-label">{label}</span>
       <input type="number" className="panel-input-sm" min={min} max={max} step={step} value={value}
         onChange={e => onChange(Number(e.target.value))} />
+    </div>
+  );
+}
+
+function SoilProfileEditor({ profile, onChange }: { profile?: SoilProfile; onChange: (profile?: SoilProfile) => void }) {
+  if (!profile) {
+    return (
+      <button
+        className="panel-btn"
+        style={{ width: '100%', marginTop: 8, fontSize: 11 }}
+        onClick={() => onChange({ ...DEFAULT_SOIL_PROFILE, layers: DEFAULT_SOIL_PROFILE.layers.map(l => ({ ...l })) })}
+      >
+        Add Soil Profile
+      </button>
+    );
+  }
+
+  const updateLayer = (index: number, updates: Partial<SoilProfile['layers'][number]>) => {
+    onChange({ ...profile, layers: profile.layers.map((layer, i) => i === index ? { ...layer, ...updates } : layer) });
+  };
+  const removeLayer = (index: number) => {
+    const layers = profile.layers.filter((_, i) => i !== index);
+    if (layers.length) onChange({ ...profile, layers });
+  };
+
+  return (
+    <div style={{ marginTop: 10, padding: 8, border: '1px solid #334155', borderRadius: 5, background: '#0f172a' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+        <span style={{ fontSize: 11, color: '#e2e8f0', fontWeight: 700 }}>Soil Profile</span>
+        <button onClick={() => onChange(undefined)} style={{ background: 'none', border: 0, color: '#ef4444', cursor: 'pointer', fontSize: 10 }}>Remove</button>
+      </div>
+      <NumberField label="Water table (m)" value={profile.waterTableDepthM ?? 10} min={0} step={0.25}
+        onChange={waterTableDepthM => onChange({ ...profile, waterTableDepthM })} />
+      <NumberField label="Capacity FOS" value={profile.factorOfSafety ?? 2.5} min={1.5} max={5} step={0.1}
+        onChange={factorOfSafety => onChange({ ...profile, factorOfSafety })} />
+
+      {profile.layers.map((layer, index) => (
+        <div key={layer.id} style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid #334155' }}>
+          <div style={{ display: 'flex', gap: 4, alignItems: 'center', marginBottom: 5 }}>
+            <span style={{ color: '#94a3b8', fontSize: 10, width: 48 }}>Layer {index + 1}</span>
+            <select className="panel-select" style={{ flex: 1 }} value={layer.type}
+              onChange={e => updateLayer(index, { type: e.target.value as SoilType })}>
+              {(['sand', 'clay', 'silt', 'gravel', 'fill', 'rock'] as SoilType[]).map(type => (
+                <option key={type} value={type}>{labelize(type)}</option>
+              ))}
+            </select>
+            {profile.layers.length > 1 && (
+              <button onClick={() => removeLayer(index)} style={{ background: 'none', border: 0, color: '#ef4444', cursor: 'pointer' }}>x</button>
+            )}
+          </div>
+          <NumberField label="Thickness (m)" value={layer.thicknessM} min={0.1} step={0.25}
+            onChange={thicknessM => updateLayer(index, { thicknessM })} />
+          <NumberField label="Unit wt. (kN/m3)" value={layer.unitWeightKNm3} min={10} max={28} step={0.5}
+            onChange={unitWeightKNm3 => updateLayer(index, { unitWeightKNm3 })} />
+          <NumberField label="SPT-N" value={layer.sptN ?? 10} min={0} max={100} step={1}
+            onChange={sptN => updateLayer(index, { sptN })} />
+          {(layer.type === 'clay' || layer.type === 'silt' || layer.type === 'fill') ? (
+            <NumberField label="Cohesion cu (kPa)" value={layer.cohesionKPa ?? 25} min={0} step={5}
+              onChange={cohesionKPa => updateLayer(index, { cohesionKPa })} />
+          ) : (
+            <NumberField label="Friction angle (deg)" value={layer.frictionAngleDeg ?? 30} min={15} max={45} step={1}
+              onChange={frictionAngleDeg => updateLayer(index, { frictionAngleDeg })} />
+          )}
+        </div>
+      ))}
+
+      <button className="panel-btn" style={{ width: '100%', marginTop: 8, fontSize: 10 }} onClick={() => onChange({
+        ...profile,
+        layers: [...profile.layers, {
+          id: `soil-${Date.now()}`, type: 'sand', thicknessM: 2,
+          unitWeightKNm3: 18, sptN: 15, cohesionKPa: 0, frictionAngleDeg: 30,
+        }],
+      })}>+ Add Layer</button>
+      <div style={{ marginTop: 6, fontSize: 9, color: '#64748b' }}>
+        Preliminary alpha/beta pile and Terzaghi pad design. Verify with a site investigation.
+      </div>
     </div>
   );
 }

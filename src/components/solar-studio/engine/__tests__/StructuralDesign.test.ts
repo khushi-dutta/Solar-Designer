@@ -8,6 +8,7 @@ import {
   designWindPressure, sectionProperties, columnDesignStress,
   runStructuralDesign, requiredFoundationDepthM, requiredBallastKgPerSupport,
   solvePortalFrame, solveTableFrame3D,
+  snowLoadEnvelope, designThermalExpansion,
 } from '../StructuralDesignEngine';
 import { generateStructure } from '../MountingStructureEngine';
 import type { ModuleSpec, MountingConfig } from '../../store/types';
@@ -70,6 +71,37 @@ describe('IS 875 wind factors', () => {
     const high = designWindPressure({ basicWindSpeedMs: 47, heightAboveGroundM: 30, tiltDeg: 10, structureType: 'elevated_roof' });
     expect(high.pzPa).toBeGreaterThan(low.pzPa);
     expect(high.k2).toBeCloseTo(1.12, 2);
+  });
+});
+
+describe('load-path refinements', () => {
+  it('creates balanced, unbalanced and local drift snow cases', () => {
+    const cases = snowLoadEnvelope(1, 0, 2.5, 0.5);
+    expect(cases.map(c => c.name)).toEqual(['balanced', 'unbalanced_high', 'unbalanced_low', 'local_drift']);
+    expect(cases.find(c => c.name === 'local_drift')!.pressurePa).toBe(2500);
+    expect(cases.some(c => c.governing)).toBe(true);
+  });
+
+  it('snow drift factor changes the governing local member design envelope', () => {
+    const low = runStructuralDesign({
+      config: makeConfig({ snowLoadKPa: 1, snowDriftFactor: 1 }),
+      moduleSpec: SPEC, tableHeightM: 4.6, tableWidthM: 12, heightAboveGroundM: 2.5,
+    });
+    const high = runStructuralDesign({
+      config: makeConfig({ snowLoadKPa: 1, snowDriftFactor: 3 }),
+      moduleSpec: SPEC, tableHeightM: 4.6, tableWidthM: 12, heightAboveGroundM: 2.5,
+    });
+    expect(Math.max(...high.report.snowCases!.map(c => c.pressurePa)))
+      .toBeGreaterThan(Math.max(...low.report.snowCases!.map(c => c.pressurePa)));
+  });
+
+  it('adds thermal joints when uninterrupted length exceeds the material limit', () => {
+    const short = designThermalExpansion('aluminum', 20, 60, 24);
+    const long = designThermalExpansion('aluminum', 50, 60, 24);
+    expect(short.expansionJointCount).toBe(0);
+    expect(long.expansionJointCount).toBe(2);
+    expect(long.movementMm).toBeGreaterThan(short.movementMm);
+    expect(long.minimumJointGapMm).toBeGreaterThan(0);
   });
 });
 
@@ -150,6 +182,22 @@ describe('runStructuralDesign', () => {
     expect(purlin.thicknessMm).toBe(1.5); // untouched
     const purlinCheck = out.report.checks.find(c => c.role === 'purlin' && c.check === 'bending')!;
     expect(purlinCheck.upsized).toBe(false);
+  });
+
+  it('runs tracker stow, modal and fatigue checks only for trackers', () => {
+    const tracker = runStructuralDesign({
+      config: makeConfig({ structureType: 'sat_single_axis', trackerStowAngleDeg: 0 }),
+      moduleSpec: SPEC, tableHeightM: 2.3, tableWidthM: 24, heightAboveGroundM: 2,
+    });
+    expect(tracker.report.trackerDynamics).toBeDefined();
+    expect(tracker.report.trackerDynamics!.windCases.some(c => c.label === 'stow')).toBe(true);
+    expect(tracker.report.trackerDynamics!.torsionalFrequencyHz).toBeGreaterThan(0);
+
+    const fixed = runStructuralDesign({
+      config: makeConfig({ structureType: 'fixed_tilt_double' }),
+      moduleSpec: SPEC, tableHeightM: 4.6, tableWidthM: 12, heightAboveGroundM: 2.5,
+    });
+    expect(fixed.report.trackerDynamics).toBeUndefined();
   });
 });
 

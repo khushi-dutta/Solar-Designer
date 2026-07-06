@@ -50,6 +50,27 @@ describe('aggregateSystemYield — energy options applied', () => {
 });
 
 describe('aggregateSystemYield', () => {
+  it('selects the full hourly engine when retained TMY rows are present', () => {
+    const days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    const hourly = [];
+    for (let month = 1; month <= 12; month++) for (let day = 1; day <= days[month - 1]; day++) {
+      for (let hour = 0; hour < 24; hour++) hourly.push({
+        month, day, hour, minute: 0,
+        ghiWm2: hour >= 7 && hour < 18 ? 600 : 0,
+        tempC: 25,
+      });
+    }
+    const r = aggregateSystemYield({
+      subArrays: [makeSubArray('a', 10)], getModuleSpec, latitude: 28.6,
+      hourlyWeather: hourly,
+      totalInverterAcKw: 3.5,
+    });
+    expect(r.model).toBe('hourly-8760');
+    expect(r.simulatedHours).toBe(8760);
+    expect(r.annualKwh).toBeGreaterThan(0);
+    expect(r.inverterLossPct).toBeGreaterThan(0);
+  });
+
   it('sums capacity and energy across sub-arrays', () => {
     const r = aggregateSystemYield({
       subArrays: [makeSubArray('a', 10), makeSubArray('b', 10)],

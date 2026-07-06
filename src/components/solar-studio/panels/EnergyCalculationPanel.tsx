@@ -58,6 +58,7 @@ export default function EnergyCalculationPanel() {
       annualConsumptionKwh: store.annualConsumptionKwh,
       totalInverterAcKw: totalInverterAcKw > 0 ? totalInverterAcKw : null,
       measuredResource: store.weatherData.measuredResource,
+      hourlyWeather: store.weatherData.hourly,
       ...energyOptionsToYield(store.energyOptions),
     });
 
@@ -73,6 +74,11 @@ export default function EnergyCalculationPanel() {
       energyOffsetPct: y.energyOffsetPct ?? 0,
       systemKWp: y.totalKw,
       monthlyBreakdown: y.monthlyKwh.map(kwh => kwh / 1000),
+      model: y.model,
+      simulatedHours: y.simulatedHours,
+      clippingLossPct: y.clippingLossPct,
+      inverterLossPct: y.inverterLossPct,
+      temperatureLossPct: y.temperatureLossPct,
     });
   };
 
@@ -129,6 +135,18 @@ export default function EnergyCalculationPanel() {
                 {energyResults.annualGenerationMWh.toFixed(2)} MWh
               </span>
             </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+              <span style={{ color: '#94a3b8', fontSize: 12 }}>Simulation</span>
+              <span style={{ color: energyResults.model === 'hourly-8760' ? '#10b981' : '#94a3b8', fontSize: 12, fontWeight: 600 }}>
+                {energyResults.model === 'hourly-8760' ? `${energyResults.simulatedHours} hourly steps` : '12 representative months'}
+              </span>
+            </div>
+            {energyResults.model === 'hourly-8760' && (
+              <div style={{ fontSize: 10, color: '#64748b', marginBottom: 8 }}>
+                Temperature {energyResults.temperatureLossPct.toFixed(1)}% · inverter {energyResults.inverterLossPct.toFixed(1)}% · clipping {energyResults.clippingLossPct.toFixed(1)}%
+              </div>
+            )}
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -220,6 +238,11 @@ export default function EnergyCalculationPanel() {
               <div style={{ fontSize: 10, color: '#64748b', marginTop: 4 }}>
                 σ={(exceedance.sigmaFraction * 100).toFixed(1)}% · P90/P50={exceedance.p90OverP50.toFixed(3)} · {store.weatherData.measuredResource ? 'measured/TMY resource' : 'satellite climatology'}
               </div>
+              {store.weatherData.hourly && (
+                <div style={{ fontSize: 10, color: '#10b981', marginTop: 4 }}>
+                  Full hourly model · {store.weatherData.hourly.length.toLocaleString()} weather records
+                </div>
+              )}
             </div>
           )}
         </>
@@ -278,7 +301,7 @@ export default function EnergyCalculationPanel() {
           Import TMY / hourly weather file (CSV)
         </button>
         <div style={{ fontSize: 10, color: '#64748b', marginTop: 6 }}>
-          NSRDB PSM3, PVGIS TMY or any hourly CSV with a GHI column. Tightens the P90 band with measured resource data.
+          NSRDB PSM3, PVGIS TMY or hourly CSV with GHI. Imported rows run through the full hourly temperature, inverter-efficiency and clipping model.
         </div>
         {importMsg && (
           <div style={{ fontSize: 11, color: importMsg.ok ? '#10b981' : '#ef4444', marginTop: 6 }}>{importMsg.text}</div>

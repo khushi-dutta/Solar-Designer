@@ -10,6 +10,7 @@ import type {
   MountingConfig,
   MountingStructureType,
   StructuralAssembly,
+  ConnectionDesignSummary,
   StructuralMaterial,
   StructuralMember,
   StructuralMemberType,
@@ -21,6 +22,7 @@ import { DEFAULT_COMPONENT_CONFIG, getProfileWidthHeight, MATERIAL_DENSITIES_KG_
 import { resolveWindZone, type WindZone } from './IndiaWindZones';
 import { runStructuralDesign, requiredFoundationDepthM, requiredBallastKgPerSupport } from './StructuralDesignEngine';
 import { computePileSchedule, type TerrainModel } from './TerrainModel';
+import { evaluateFoundation } from './GeotechModel';
 
 
 const DEG = Math.PI / 180;
@@ -153,8 +155,14 @@ export function generateStructure(input: StructureGenerationInput): StructuralAs
   const modW = input.subArray.orientation === 'landscape'
     ? input.moduleSpec.lengthMm / 1000
     : input.moduleSpec.widthMm / 1000;
-  const tableHeightM = Math.max(1, input.subArray.tableRows) * (modH + 0.02);
-  const tableWidthM = Math.max(1, input.subArray.tableCols) * (modW + 0.02);
+  // Structural dimensions come from the actual placed module footprint. This
+  // preserves partial/irregular tables instead of rebuilding a canonical full
+  // table from tableRows x tableCols.
+  const drawnTables = buildTables(input, modW, modH, config.tilt * DEG, (config.azimuth - 180) * DEG, config.groundClearanceM);
+  const tableHeightM = drawnTables.length ? Math.max(...drawnTables.map(t => t.height)) : modH;
+  const tableWidthM = drawnTables.length ? Math.max(...drawnTables.map(t => t.width)) : modW;
+  config.tableHeightM = tableHeightM;
+  config.tableWidthM = tableWidthM;
   const heightAboveGroundM = (input.baseElevationM ?? 0)
     + config.groundClearanceM
     + tableHeightM * Math.sin(config.tilt * DEG);
@@ -164,6 +172,7 @@ export function generateStructure(input: StructureGenerationInput): StructuralAs
     moduleSpec: input.moduleSpec,
     tableHeightM,
     tableWidthM,
+    tableModuleCount: drawnTables.length ? Math.max(...drawnTables.map(t => t.modules.length)) : input.subArray.modules.length,
     heightAboveGroundM,
     siteLat: input.siteLat,
     siteLng: input.siteLng,
@@ -187,6 +196,8 @@ export function generateStructure(input: StructureGenerationInput): StructuralAs
     config.foundationType,
     foundationWidthM,
     config.foundationDepthM,
+    config.soilProfile,
+    design.report.connections?.boltGroups.find(g => g.connection === 'base_plate')?.shearDemandKN ?? 0,
   );
   if (config.foundationType === 'ballast') {
     design.report.notes.push(
@@ -214,6 +225,24 @@ export function generateStructure(input: StructureGenerationInput): StructuralAs
         return generateFlushRooftop(input, config);
     }
   })();
+
+  if (config.soilProfile && ['pile', 'screw_pile', 'rcc_footing'].includes(config.foundationType)) {
+    const tributaryAreaM2 = Math.max(0.5, config.legSpacingM * tableHeightM / 2);
+    const compressionKN = design.report.netPanelPressureDownPa * tributaryAreaM2 / 1000;
+    const lateralKN = design.report.connections?.boltGroups.find(g => g.connection === 'base_plate')?.shearDemandKN ?? 0;
+    design.report.geotechnical = evaluateFoundation({
+      profile: config.soilProfile,
+      foundationType: config.foundationType,
+      widthM: foundationWidthM,
+      depthM: config.foundationDepthM,
+      compressionKN,
+      upliftKN: design.report.upliftPerSupportKN,
+      lateralKN,
+    });
+    design.report.notes.push(
+      `Geotechnical design: ${design.report.geotechnical.method}; ${design.report.geotechnical.governing} governs (${design.report.geotechnical.status}).`,
+    );
+  }
 
   // ── Terrain-aware pile schedule (sloped ground mounts) ─────────────────────
   // Only piled ground-mount structures on a real slope get a reveal schedule;
@@ -255,7 +284,7 @@ export function generateStructure(input: StructureGenerationInput): StructuralAs
 
   return {
     ...draft,
-    bom: generateBOM(draft, input.subArray, config, input.roof, input, { terrainSchedule }),
+    bom: generateBOM(draft, input.subArray, config, input.roof, input, { terrainSchedule, connectionDesign: design.report.connections, thermalExpansion: design.report.thermalExpansion }),
     structuralReport: design.report,
   };
 }
@@ -438,7 +467,7 @@ export function generateSingleAxisTracker(input: StructureGenerationInput, confi
   return { members, foundations };
 }
 
-export function generateBOM(draft: AssemblyDraft, subArray: DesignSubArray, config: MountingConfig, roof?: any, input?: any, opts?: { skipCanopy?: boolean; terrainSchedule?: { totalLengthM: number; minLengthM: number; maxLengthM: number; cutFillVolumeM3: number } }): BOMItem[] {
+export function generateBOM(draft: AssemblyDraft, subArray: DesignSubArray, config: MountingConfig, roof?: any, input?: any, opts?: { skipCanopy?: boolean; terrainSchedule?: { totalLengthM: number; minLengthM: number; maxLengthM: number; cutFillVolumeM3: number }; connectionDesign?: ConnectionDesignSummary; thermalExpansion?: import('../store/types').ThermalExpansionSummary }): BOMItem[] {
   const memberGroups = new Map<string, { type: StructuralMemberType; material: StructuralMaterial; length: number; weightKg: number; count: number }>();
 
   for (const m of draft.members) {
@@ -523,15 +552,6 @@ export function generateBOM(draft: AssemblyDraft, subArray: DesignSubArray, conf
   // generated column/rafter/purlin/brace member end — this tracks the real
   // geometry instead of an approximated (and previously quadratic) table
   // dimension formula.
-  let boltSets = 0;
-  if (!isTracker) {
-    for (const g of memberGroups.values()) {
-      if (['column', 'rafter', 'purlin', 'brace'].includes(g.type)) {
-        boltSets += g.count * 4;
-      }
-    }
-  }
-
   // Rail splice kits: only rail-based structure types generate continuous
   // 'rail' members (trackers use torque tubes/purlins instead), and splices
   // are only needed where a single run exceeds standard 4.8m stock length.
@@ -571,14 +591,69 @@ export function generateBOM(draft: AssemblyDraft, subArray: DesignSubArray, conf
     });
   }
 
-  if (boltSets > 0) {
+  // Capacity-designed connection schedule: each joint keeps its calculated
+  // diameter and bolt count instead of using a geometric four-bolt estimate.
+  if (opts?.connectionDesign) {
+    const countMembers = (types: StructuralMemberType[]) => Array.from(memberGroups.values())
+      .filter(g => types.includes(g.type)).reduce((sum, g) => sum + g.count, 0);
+    for (const group of opts.connectionDesign.boltGroups) {
+      const connectionPoints = group.connection === 'purlin_to_rafter'
+        ? 2 * countMembers(['purlin', 'rail'])
+        : group.connection === 'rafter_to_column'
+          ? 2 * countMembers(['rafter', 'torque_tube'])
+          : draft.foundations.length;
+      if (connectionPoints <= 0) continue;
+      const quantity = connectionPoints * group.boltsPerConnection;
+      const unitWeightKg = round(0.000025 * group.diameterMm ** 2 * (group.diameterMm * 6), 3);
+      const label = group.connection === 'purlin_to_rafter' ? 'Purlin-to-Rafter Cleat'
+        : group.connection === 'rafter_to_column' ? 'Rafter-to-Column'
+          : 'Base Plate Anchor';
+      items.push({
+        category: 'fasteners',
+        description: `M${group.diameterMm} Grade ${group.grade} Bolt Sets - ${label}`,
+        unit: 'pcs',
+        quantity,
+        unitWeightKg,
+        totalWeightKg: round(quantity * unitWeightKg),
+        notes: `${group.boltsPerConnection} per connection; IS 800 interaction ${Math.round(group.interaction * 100)}% (${group.status}).`,
+      });
+    }
+
+    for (const weld of opts.connectionDesign.welds) {
+      items.push({
+        category: 'fasteners',
+        description: `${weld.filletSizeMm}mm Fillet Weld - ${weld.connection.replaceAll('_', ' ')}`,
+        unit: 'm',
+        quantity: round(weld.effectiveLengthMm / 1000),
+        notes: `Effective weld length per representative connection; utilization ${Math.round(weld.utilization * 100)}% (${weld.status}).`,
+      });
+    }
+
+    if (opts.connectionDesign.basePlate && draft.foundations.length > 0) {
+      const bp = opts.connectionDesign.basePlate;
+      const unitWeightKg = round(bp.widthMm * bp.lengthMm * bp.thicknessMm * 7.85e-6);
+      items.push({
+        category: 'fasteners',
+        description: `Base Plate ${bp.widthMm}x${bp.lengthMm}x${bp.thicknessMm}mm`,
+        unit: 'pcs',
+        quantity: draft.foundations.length,
+        unitWeightKg,
+        totalWeightKg: round(draft.foundations.length * unitWeightKg),
+        notes: `M${bp.anchorDiameterMm}, ${bp.anchorBolts} anchors/support; concrete bearing ${Math.round(bp.bearingUtilization * 100)}% (${bp.status}).`,
+      });
+    }
+  }
+
+  if (opts?.thermalExpansion && opts.thermalExpansion.expansionJointCount > 0) {
+    const thermal = opts.thermalExpansion;
     items.push({
       category: 'fasteners',
-      description: 'M10 A2-70 Bolt Sets',
+      description: 'Thermal Expansion Joint Kits',
       unit: 'pcs',
-      quantity: boltSets,
-      unitWeightKg: 0.035,
-      totalWeightKg: round(boltSets * 0.035),
+      quantity: thermal.expansionJointCount * Math.max(1, grouped.size),
+      unitWeightKg: 0.18,
+      totalWeightKg: round(thermal.expansionJointCount * Math.max(1, grouped.size) * 0.18),
+      notes: `${thermal.minimumJointGapMm}mm minimum gap for ${thermal.temperatureRangeC}C swing; max uninterrupted length ${thermal.maxSegmentLengthM}m.`,
     });
   }
 
@@ -810,7 +885,7 @@ function makeContext(input: StructureGenerationInput, config: MountingConfig) {
   };
 }
 
-function buildTables(input: StructureGenerationInput, moduleW: number, moduleH: number, tiltRad: number, azimuthRad: number, groundClearanceM: number) {
+export function buildTables(input: StructureGenerationInput, moduleW: number, moduleH: number, tiltRad: number, azimuthRad: number, groundClearanceM: number) {
   const grouped = new Map<string, typeof input.subArray.modules>();
   for (const mod of input.subArray.modules) {
     const tableR = Math.floor(mod.row / Math.max(input.subArray.tableRows, 1));

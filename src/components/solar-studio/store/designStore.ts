@@ -13,7 +13,7 @@ import type {
 import { uid, pointInPolygon } from '../utils/geometry';
 import { generateStructure, resolveMountingConfig } from '../engine/MountingStructureEngine';
 import { relayoutSubArrayModules } from '../engine/PlacementEngine';
-import { parseTMY } from '../engine/TMYImport';
+import { parseTMY, type HourlyWeatherRecord } from '../engine/TMYImport';
 import { parseElevationCsv, TerrainSurface } from '../engine/TerrainSurface';
 
 // ─── Module & Inverter Databases ─────────────────────────────────────────────
@@ -410,6 +410,8 @@ interface DesignStoreState {
     measuredResource?: boolean;
     /** Name of the imported TMY file (for display), when applicable. */
     importedFileName?: string | null;
+    /** Retained imported rows for the full hourly yield simulation. */
+    hourly?: HourlyWeatherRecord[] | null;
   };
   setWeatherData: (updates: Partial<DesignStoreState['weatherData']>) => void;
   fetchSiteWeather: (opts?: { nrelApiKey?: string; forceRefresh?: boolean }) => Promise<void>;
@@ -429,6 +431,11 @@ interface DesignStoreState {
     energyOffsetPct: number;
     systemKWp: number;
     monthlyBreakdown: number[];
+    model: 'hourly-8760' | 'monthly-representative';
+    simulatedHours: number;
+    clippingLossPct: number;
+    inverterLossPct: number;
+    temperatureLossPct: number;
   };
 
   // Canvas UI
@@ -738,6 +745,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
     windZoneReference: null,
     source: null,
     fetchedAt: null,
+    hourly: null,
   },
   setWeatherData: (updates) => set(s => ({
     weatherData: { ...s.weatherData, ...updates },
@@ -780,6 +788,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
             fetchedAt: result.fetchedAt,
             measuredResource: false,
             importedFileName: null,
+            hourly: null,
           },
         });
       } else {
@@ -818,6 +827,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
           fetchedAt: r.fetchedAt,
           measuredResource: true,
           importedFileName: fileName,
+          hourly: r.hourly,
         },
       }));
       return {
@@ -844,6 +854,11 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
     energyOffsetPct: 0,
     systemKWp: 0,
     monthlyBreakdown: Array(12).fill(0),
+    model: 'monthly-representative',
+    simulatedHours: 12,
+    clippingLossPct: 0,
+    inverterLossPct: 0,
+    temperatureLossPct: 0,
   },
 
   // Canvas UI

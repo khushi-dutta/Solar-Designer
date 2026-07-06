@@ -24,11 +24,16 @@
 import type {
   ModuleSpec, MountingConfig, ProfileConfig, StructuralMaterial,
   MemberCheckResult, StructuralReport, SeismicSummary,
+  SoilProfile,
+  SnowLoadCaseSummary, ThermalExpansionSummary,
 } from '../store/types';
 import { DEFAULT_COMPONENT_CONFIG } from './StandardPresets';
 import { solveFrame, type FrameNode, type FrameElement } from './FrameSolver';
 import { solveFrame3D, type Node3D, type Element3D } from './Frame3DSolver';
 import { resolveSeismicZone, ZONE_FACTOR, type SeismicZone } from './IndiaSeismicZones';
+import { designConnections } from './ConnectionDesign';
+import { requiredPileDepthM } from './GeotechModel';
+import { analyzeTrackerDynamics } from './TrackerDynamics';
 
 /** Local profile resolution (mirrors MountingStructureEngine.resolveProfile,
  *  duplicated here to avoid a circular module dependency). */
@@ -201,6 +206,55 @@ const MATERIAL_PROPS: Record<StructuralMaterial, { E: number; fy: number }> = {
   concrete: { E: 30e9, fy: 25e6 },      // not used for members
 };
 const GAMMA_M0 = 1.10;
+
+export function snowLoadEnvelope(
+  baseSnowLoadKPa: number,
+  tiltDeg: number,
+  driftFactor = 2,
+  unbalancedFactor = 0.5,
+): SnowLoadCaseSummary[] {
+  const basePa = Math.max(0, baseSnowLoadKPa) * 1000 * Math.max(0, Math.cos(tiltDeg * DEG));
+  const imbalance = Math.min(0.9, Math.max(0, unbalancedFactor));
+  const drift = Math.max(1, driftFactor);
+  const raw: Array<Omit<SnowLoadCaseSummary, 'governing'>> = [
+    { name: 'balanced', pressurePa: basePa, coverageFraction: 1, equivalentPressurePa: basePa },
+    { name: 'unbalanced_high', pressurePa: basePa * (1 + imbalance), coverageFraction: 0.5, equivalentPressurePa: basePa * (1 + imbalance) / 2 },
+    { name: 'unbalanced_low', pressurePa: basePa * (1 - imbalance), coverageFraction: 0.5, equivalentPressurePa: basePa * (1 - imbalance) / 2 },
+    { name: 'local_drift', pressurePa: basePa * drift, coverageFraction: 0.25, equivalentPressurePa: basePa * (0.75 + 0.25 * drift) },
+  ];
+  const maxEquivalent = Math.max(...raw.map(c => c.equivalentPressurePa));
+  return raw.map(c => ({
+    ...c,
+    pressurePa: Math.round(c.pressurePa),
+    equivalentPressurePa: Math.round(c.equivalentPressurePa),
+    governing: Math.abs(c.equivalentPressurePa - maxEquivalent) < 0.5,
+  }));
+}
+
+export function designThermalExpansion(
+  material: StructuralMaterial,
+  uninterruptedLengthM: number,
+  temperatureRangeC = 60,
+  maxSegmentLengthM?: number,
+): ThermalExpansionSummary {
+  const coefficients: Record<StructuralMaterial, number> = {
+    steel_galv: 12e-6, aluminum: 23e-6, stainless: 17.3e-6, concrete: 10e-6,
+  };
+  const coefficient = coefficients[material] ?? 12e-6;
+  const maxSegment = maxSegmentLengthM ?? (material === 'aluminum' ? 24 : 30);
+  const length = Math.max(0, uninterruptedLengthM);
+  const count = Math.max(0, Math.ceil(length / maxSegment) - 1);
+  const actualSegment = length / Math.max(1, count + 1);
+  const movementMm = coefficient * Math.max(0, temperatureRangeC) * length * 1000;
+  const minimumJointGapMm = count > 0
+    ? Math.ceil(coefficient * Math.max(0, temperatureRangeC) * actualSegment * 1000 * 1.25)
+    : 0;
+  return {
+    material, coefficientPerC: coefficient, temperatureRangeC,
+    uninterruptedLengthM: round2(length), movementMm: round2(movementMm),
+    maxSegmentLengthM: maxSegment, expansionJointCount: count, minimumJointGapMm,
+  };
+}
 
 /** IS 800 cl. 7.1.2.1 flexural buckling design stress (curve c, α = 0.49). */
 export function columnDesignStress(fy: number, E: number, effLengthM: number, rM: number): number {
@@ -541,6 +595,8 @@ export interface StructuralDesignInput {
   tableHeightM: number;
   /** Panel-table width (m): columns × module width. Enables the 3D table model. */
   tableWidthM?: number;
+  /** Actual module count in the governing as-drawn table. */
+  tableModuleCount?: number;
   /** Height of structure top above surrounding ground (roof + clearance + rise). */
   heightAboveGroundM: number;
   /** Site coordinates for IS 1893 seismic zone resolution. */
@@ -573,7 +629,12 @@ export function runStructuralDesign(input: StructuralDesignInput): StructuralDes
   // ── Panel-plane loads (Pa, normal to plane) ────────────────────────────────
   const moduleAreaM2 = (moduleSpec.lengthMm / 1000) * (moduleSpec.widthMm / 1000);
   const deadPa = ((moduleSpec.weightKg || 25) * G) / moduleAreaM2 + 60; // modules + structure allowance
-  const livePa = (config.snowLoadKPa || 0) * 1000 * Math.cos(config.tilt * DEG);
+  const snowCases = snowLoadEnvelope(
+    config.snowLoadKPa || 0, config.tilt,
+    config.snowDriftFactor ?? 2, config.unbalancedSnowFactor ?? 0.5,
+  );
+  const livePa = Math.max(...snowCases.map(c => c.equivalentPressurePa));
+  const localSnowPeakPa = Math.max(...snowCases.map(c => c.pressurePa));
   const windPa = wind.designWindPressurePa;
 
   // ── IS 1893 seismic: base shear from the seismic weight (dead load) ─────────
@@ -602,6 +663,7 @@ export function runStructuralDesign(input: StructuralDesignInput): StructuralDes
   );
   const servicePa = deadPa + livePa + windPa;                  // deflection (unfactored)
   const designPa = Math.max(comboDownPa, comboUpPa);
+  const localDriftDesignPa = Math.max(designPa, 1.5 * (deadPa + localSnowPeakPa));
 
   const models = buildMemberModels(config.structureType, config, input.tableHeightM, config.basicWindSpeedMs || 47);
   const checks: MemberCheckResult[] = [];
@@ -662,7 +724,8 @@ export function runStructuralDesign(input: StructuralDesignInput): StructuralDes
         const capN = (sec.areaM2 * mat.fy) / GAMMA_M0;
         results.push(mkCheck(model.role, profile, 'tension', tensionN / 1000, capN / 1000, 'kN', upsized));
       } else {
-        const wNpm = designPa * Math.max(model.tributaryM, 0.05); // N/m
+        const memberPressurePa = ['purlin', 'rail', 'rafter'].includes(model.role) ? localDriftDesignPa : designPa;
+        const wNpm = memberPressurePa * Math.max(model.tributaryM, 0.05); // N/m
         const analyticalM = (wNpm * model.spanM ** 2) / 8;
         // For rafters, prefer the frame-solved moment when it is larger.
         const M = (model.role === 'rafter' && frameRafterMomentNm > 0)
@@ -715,12 +778,72 @@ export function runStructuralDesign(input: StructuralDesignInput): StructuralDes
     reference: seismic.reference,
   };
 
+  // Capacity-design the representative table connections from the same
+  // governing forces used for member sizing. Bolt quantities are consumed by
+  // the BOM later, replacing the former fixed four-bolts-per-member estimate.
+  const purlinModel = models.find(m => m.role === 'purlin' || m.role === 'rail');
+  const rafterModel = models.find(m => m.role === 'rafter' || m.role === 'torque_tube');
+  const columnProfile = components.column;
+  const columnDims = columnProfile?.dimensionsMm;
+  const columnWidthMm = columnDims?.width ?? columnDims?.diameter ?? config.columnSectionMm ?? 100;
+  const connectionDesign = designConnections({
+    purlinReactionKN: purlinModel
+      ? designPa * Math.max(purlinModel.tributaryM, 0.05) * purlinModel.spanM / 2 / 1000
+      : designPa * input.tableHeightM / 4 / 1000,
+    rafterShearKN: rafterModel
+      ? designPa * Math.max(rafterModel.tributaryM, 0.05) * rafterModel.spanM / 2 / 1000
+      : designPa * input.tableHeightM / 2 / 1000,
+    rafterTensionKN: comboUpPa * (config.legSpacingM || 2) * input.tableHeightM / 4 / 1000,
+    columnAxialCompressionKN: Math.max(
+      frameColAxialN / 1000,
+      designPa * (columnModel?.axialAreaM2 || tributaryAreaM2) / 1000,
+    ),
+    columnMomentKNm: frameColMomentNm / 1000,
+    baseShearKN: governingLateralPa * tributaryAreaM2 / 1000,
+    upliftPerSupportKN,
+    moduleUpliftKN: comboUpPa * moduleAreaM2 / 1000,
+    connectedPlateThicknessMm: Math.max(4, Math.min(12, columnProfile?.thicknessMm ?? 6)),
+    columnWidthMm,
+  });
+
+  let trackerDynamics;
+  if (config.structureType === 'sat_single_axis') {
+    const tube = components.torque_tube ?? resolveProfile(undefined, config.structureType, 'torque_tube', config.material);
+    const tubeDiameterM = (tube.dimensionsMm.diameter ?? tube.dimensionsMm.width ?? 150) / 1000;
+    const column = components.column ?? resolveProfile(undefined, config.structureType, 'column', config.material);
+    trackerDynamics = analyzeTrackerDynamics({
+      axisLengthM: tableWidthM,
+      chordM: input.tableHeightM,
+      supportSpacingM: Math.max(0.5, config.legSpacingM),
+      columnHeightM: Math.max(0.5, config.groundClearanceM + 0.35),
+      moduleMassKgM2: (moduleSpec.weightKg || 25) / moduleAreaM2,
+      tubeDiameterM,
+      tubeThicknessM: tube.thicknessMm / 1000,
+      columnSecondMomentM4: sectionProperties(column).ixxM4,
+      designWindSpeedMs: wind.VzMs,
+      designPressurePa: wind.pzPa,
+      currentAngleDeg: config.trackerRotationDeg ?? 0,
+      stowAngleDeg: config.trackerStowAngleDeg ?? 0,
+      dampingRatio: config.trackerDampingRatio ?? 0.02,
+      designLifeYears: config.designLifeYears ?? 25,
+      fatigueCyclesPerDay: config.trackerFatigueCyclesPerDay ?? 2,
+      bearingRatedTorqueKNm: config.bearingRatedTorqueKNm ?? 12,
+      driveRatedTorqueKNm: config.driveRatedTorqueKNm ?? 35,
+    });
+  }
+  const thermalExpansion = designThermalExpansion(
+    config.material, tableWidthM, config.temperatureRangeC ?? 60, config.maxExpansionLengthM,
+  );
+
   const notes: string[] = [];
   notes.push(`IS 1893 seismic: Zone ${seismic.zone} (Z=${seismic.Z}), Ah=${seismic.Ah}. Lateral action governed by ${seismicGoverns ? 'SEISMIC' : 'WIND'}.`);
   if (frame3d?.solved) {
     notes.push(`3D table analysis: column axial ${round2(Math.abs(frameColAxialN) / 1000)} kN, rafter moment ${round2(frameRafterMomentNm / 1000)} kNm, purlin torsion ${round2(frame3d.purlinTorsionNm / 1000)} kNm, sway ${round2(frame3d.swayMm)} mm.`);
   } else if (frame?.solved) {
     notes.push(`Frame analysis: column axial ${round2(Math.abs(frame.columnAxialN) / 1000)} kN, knee moment ${round2(frame.columnMomentNm / 1000)} kNm, sway ${round2(frame.swayMm)} mm.`);
+  }
+  if (trackerDynamics) {
+    notes.push(`Tracker dynamics: ${trackerDynamics.bendingFrequencyHz} Hz bending, ${trackerDynamics.torsionalFrequencyHz} Hz torsion; ${trackerDynamics.governing} governs (${trackerDynamics.status}).`);
   }
   const failing = checks.filter(c => c.status === 'FAIL');
   if (failing.length > 0) {
@@ -743,6 +866,14 @@ export function runStructuralDesign(input: StructuralDesignInput): StructuralDes
       checks,
       notes,
       seismic: seismicSummary,
+      connections: connectionDesign,
+      trackerDynamics,
+      snowCases,
+      thermalExpansion,
+      tableFootprint: {
+        widthM: round2(tableWidthM), heightM: round2(input.tableHeightM),
+        moduleCount: input.tableModuleCount ?? Math.max(1, Math.round((tableWidthM * input.tableHeightM) / moduleAreaM2)), source: 'as_drawn',
+      },
     },
     components,
   };
@@ -762,8 +893,15 @@ export function requiredFoundationDepthM(
   foundationType: string,
   widthM: number,
   minDepthM: number,
+  soilProfile?: SoilProfile,
+  lateralKN = 0,
 ): number {
   if (upliftKN <= 0) return minDepthM;
+  if (soilProfile && (foundationType === 'pile' || foundationType === 'screw_pile')) {
+    return requiredPileDepthM(
+      soilProfile, foundationType, widthM, upliftKN, lateralKN, minDepthM, 8,
+    );
+  }
   const demand = 1.1 * upliftKN; // kN
   let depth = minDepthM;
   if (foundationType === 'pile' || foundationType === 'screw_pile') {

@@ -94,8 +94,24 @@ export interface MountingConfig {
   /** IS 875 basic wind speed Vb (m/s). Drives wind-load sizing when present. */
   basicWindSpeedMs?: number;
   snowLoadKPa: number;
+  /** Local snow-drift multiplier applied to the base ground/roof snow load. */
+  snowDriftFactor?: number;
+  /** Fractional high/low-side imbalance (0.5 gives 150% / 50%). */
+  unbalancedSnowFactor?: number;
+  /** Design metal temperature swing used for expansion movement. */
+  temperatureRangeC?: number;
+  /** Maximum uninterrupted rail/table length before an expansion joint. */
+  maxExpansionLengthM?: number;
   ewTiltDeg?: number;
   trackerRotationDeg?: number;
+  /** Wind-safe tracker angle; zero is panel-horizontal. */
+  trackerStowAngleDeg?: number;
+  /** Structural damping ratio used by aeroelastic screening. */
+  trackerDampingRatio?: number;
+  /** Full tracking reversals per day for fatigue accumulation. */
+  trackerFatigueCyclesPerDay?: number;
+  bearingRatedTorqueKNm?: number;
+  driveRatedTorqueKNm?: number;
   driveAisleWidthM?: number;
   /** IS 875-3 Table 2 terrain category (1 open sea-front … 4 dense city). Default 2. */
   terrainCategory?: 1 | 2 | 3 | 4;
@@ -103,6 +119,26 @@ export interface MountingConfig {
   topographyK3?: number;
   /** Design life for the k1 risk coefficient (IS 875-3 Table 1). Default 50. */
   designLifeYears?: 25 | 50;
+  /** Site-specific ground model used for pile/pad capacity and settlement. */
+  soilProfile?: SoilProfile;
+}
+
+export type SoilType = 'sand' | 'clay' | 'silt' | 'gravel' | 'fill' | 'rock';
+
+export interface SoilLayer {
+  id: string;
+  type: SoilType;
+  thicknessM: number;
+  unitWeightKNm3: number;
+  sptN?: number;
+  cohesionKPa?: number;
+  frictionAngleDeg?: number;
+}
+
+export interface SoilProfile {
+  layers: SoilLayer[];
+  waterTableDepthM?: number;
+  factorOfSafety?: number;
 }
 
 // ─── Structural design report (IS 875 / IS 800 checks) ──────────────────────
@@ -143,6 +179,72 @@ export interface StructuralReport {
   seismic?: SeismicSummary;
   /** Capacity-designed steel connections and module clamps. */
   connections?: ConnectionDesignSummary;
+  /** Site-specific pile/pad capacities and settlement. */
+  geotechnical?: GeotechnicalSummary;
+  /** Tracker-only modal, aeroelastic, stow and fatigue checks. */
+  trackerDynamics?: TrackerDynamicsSummary;
+  snowCases?: SnowLoadCaseSummary[];
+  thermalExpansion?: ThermalExpansionSummary;
+  /** Bounding footprint reconstructed from the actual placed module centers. */
+  tableFootprint?: { widthM: number; heightM: number; moduleCount: number; source: 'as_drawn' };
+}
+
+export interface SnowLoadCaseSummary {
+  name: 'balanced' | 'unbalanced_high' | 'unbalanced_low' | 'local_drift';
+  pressurePa: number;
+  coverageFraction: number;
+  equivalentPressurePa: number;
+  governing: boolean;
+}
+
+export interface ThermalExpansionSummary {
+  material: StructuralMaterial;
+  coefficientPerC: number;
+  temperatureRangeC: number;
+  uninterruptedLengthM: number;
+  movementMm: number;
+  maxSegmentLengthM: number;
+  expansionJointCount: number;
+  minimumJointGapMm: number;
+}
+
+export interface TrackerWindCaseSummary {
+  angleDeg: number;
+  pressureKPa: number;
+  torquePerDriveKNm: number;
+  label: 'operating' | 'stow';
+}
+
+export interface TrackerDynamicsSummary {
+  bendingFrequencyHz: number;
+  torsionalFrequencyHz: number;
+  criticalVortexWindMs: number;
+  gallopingOnsetWindMs: number;
+  flutterScreenWindMs: number;
+  designWindMs: number;
+  stowAngleDeg: number;
+  windCases: TrackerWindCaseSummary[];
+  bearingFatigueUtilization: number;
+  driveFatigueUtilization: number;
+  fatigueLifeYears: number;
+  governing: 'vortex' | 'galloping' | 'flutter' | 'bearing_fatigue' | 'drive_fatigue';
+  status: 'PASS' | 'FAIL';
+  notes: string[];
+}
+
+export interface GeotechnicalSummary {
+  foundationType: FoundationType;
+  designDepthM: number;
+  allowableCompressionKN: number;
+  allowableUpliftKN: number;
+  allowableLateralKN: number;
+  bearingPressureKPa?: number;
+  allowableBearingKPa?: number;
+  settlementMm?: number;
+  governing: 'compression' | 'uplift' | 'lateral' | 'bearing' | 'settlement';
+  status: 'PASS' | 'FAIL';
+  method: string;
+  notes: string[];
 }
 
 export interface BoltGroupDesign {
