@@ -29,7 +29,7 @@ export type ToolType =
   | 'add_table'
   | 'wire_size';
 
-export type ViewMode = '2d' | '3d' | 'sld';
+export type ViewMode = '2d' | '3d' | 'sld' | 'cad';
 export type TemplateType = 'tilted_mount' | 'roof_mount' | 'ew_tracking' | 'ground_mount';
 export type StructureType = 'default' | 'pergola' | 'tata_power' | 'relay_rack' | 'textile_2500' | 'carport' | 'bike_shelter';
 export type Orientation = 'portrait' | 'landscape';

@@ -27,6 +27,7 @@ export default function TopBar({ onOpenLocationSelector }: { onOpenLocationSelec
     { mode: '2d', label: '2D', shortcut: '22' },
     { mode: '3d', label: '3D', shortcut: '33' },
     { mode: 'sld', label: 'SLD', shortcut: '44' },
+    { mode: 'cad', label: 'CAD', shortcut: '55' },
   ];
 
   const totalModules = store.subArrays.reduce((s, sa) => s + sa.modules.length, 0);

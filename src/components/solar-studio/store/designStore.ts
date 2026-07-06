@@ -321,6 +321,9 @@ interface DesignStoreState {
   // UI state
   activeTool: ToolType;
   viewMode: ViewMode;
+  /** Pending DXF drawing to seed the in-app CAD editor with (e.g. a generated
+   *  fabrication drawing set). Consumed and cleared by CADEditorView on mount. */
+  cadSeedDxf: { text: string; name: string } | null;
   selectedIds: string[];
   selectedType: string | null;
   drawingVertices: Point2D[];
@@ -452,6 +455,10 @@ interface DesignStoreState {
   // Actions
   setActiveTool: (tool: ToolType) => void;
   setViewMode: (mode: ViewMode) => void;
+  /** Load a DXF drawing into the CAD editor and switch to the CAD view. */
+  openInCadEditor: (text: string, name: string) => void;
+  /** Clear the pending CAD seed once the editor has consumed it. */
+  consumeCadSeed: () => void;
   selectObjects: (ids: string[], type: string | null) => void;
   clearSelection: () => void;
   setMobileDrawer: (drawer: 'tools' | 'properties' | null) => void;
@@ -661,6 +668,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
   // UI state
   activeTool: 'select',
   viewMode: '2d',
+  cadSeedDxf: null,
   selectedIds: [],
   selectedType: null,
   drawingVertices: [],
@@ -876,6 +884,8 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
 
   setActiveTool: (tool) => set({ activeTool: tool, drawingVertices: [], isDrawing: false }),
   setViewMode: (mode) => set({ viewMode: mode }),
+  openInCadEditor: (text, name) => set({ cadSeedDxf: { text, name }, viewMode: 'cad' }),
+  consumeCadSeed: () => set({ cadSeedDxf: null }),
 
   selectObjects: (ids, type) => set({ selectedIds: ids, selectedType: type }),
   clearSelection: () => set({ selectedIds: [], selectedType: null }),
