@@ -22,36 +22,27 @@ import type {
   MountingConfig,
   ModuleSpec,
   DesignSubArray,
-  MountingStructureType,
 } from '../store/types';
 import { SvgDraw, sectionOutline } from './SvgDraw';
 import { deriveFabricationParts, type FabricationPart } from './fabricationParts';
+import { STRUCT_NAME, STRUCT_ABBR, planGrid, elevationBent, purlinCount } from './fabricationGeometry';
+
+// Re-export the shared structure-type constants so existing importers
+// (FabricationDrawingSetDxf, tests) keep a single import site.
+export { STRUCT_NAME, STRUCT_ABBR, ROOF_TYPES } from './fabricationGeometry';
 
 export interface FabDrawingMeta {
   projectName?: string;
   location?: string;
   systemKwp?: number;
   engineer?: string;
+  checker?: string;
+  approver?: string;
   date?: string;
   revision?: string;
+  /** Optional revision history rows for the title block. */
+  revisions?: Array<{ rev: string; date: string; note: string }>;
 }
-
-export const STRUCT_ABBR: Record<MountingStructureType, string> = {
-  flush_roof: 'FR', elevated_roof: 'ER', ballasted_roof: 'BR',
-  fixed_tilt_single: 'GM1', fixed_tilt_double: 'GM2', east_west: 'EW', sat_single_axis: 'SAT',
-};
-
-export const STRUCT_NAME: Record<MountingStructureType, string> = {
-  flush_roof: 'FLUSH ROOF-MOUNT MMS',
-  elevated_roof: 'ELEVATED (TILTED) ROOF-MOUNT MMS',
-  ballasted_roof: 'BALLASTED FLAT-ROOF MMS',
-  fixed_tilt_single: 'GROUND MOUNT — SINGLE ROW FIXED TILT MMS',
-  fixed_tilt_double: 'GROUND MOUNT — DOUBLE ROW FIXED TILT MMS',
-  east_west: 'EAST-WEST (BUTTERFLY) GROUND MMS',
-  sat_single_axis: 'SINGLE-AXIS TRACKER MMS',
-};
-
-export const ROOF_TYPES: MountingStructureType[] = ['flush_roof', 'elevated_roof', 'ballasted_roof'];
 
 /** One mounting sub-array's fully-resolved inputs for a drawing set. */
 export interface FabDrawingSubject {
@@ -179,9 +170,19 @@ function titleBlock(ctx: SheetCtx, sheetNo: number, count: number, sheetTitle: s
         <div><label>DATE</label>${esc(ctx.date)}</div>
         <div><label>SHEET</label>${sheetNo} of ${count}</div>
       </div>
-      <div class="tb-sign">DRAWN: ENGINE · CHK: ${esc(ctx.meta.engineer || '—')} · A3 · © Solar Studio (generated)</div>
+      <div class="tb-sign">DRAWN: ${esc(ctx.meta.engineer || 'ENGINE')} · CHK: ${esc(ctx.meta.checker || '—')} · APPR: ${esc(ctx.meta.approver || '—')} · A3 · © Solar Studio (generated)</div>
+      ${revisionHistory(ctx)}
     </div>
   </div>`;
+}
+
+function revisionHistory(ctx: SheetCtx): string {
+  const rows = ctx.meta.revisions && ctx.meta.revisions.length
+    ? ctx.meta.revisions
+    : [{ rev: ctx.rev, date: ctx.date, note: 'Issued for manufacturing' }];
+  return `<table class="tb-rev"><tr><th>REV</th><th>DATE</th><th>DESCRIPTION</th></tr>${
+    rows.map(r => `<tr><td>${esc(r.rev)}</td><td>${esc(r.date)}</td><td>${esc(r.note)}</td></tr>`).join('')
+  }</table>`;
 }
 
 function sheet(ctx: SheetCtx, sheetNo: number, count: number, title: string, body: string): string {
@@ -195,17 +196,16 @@ function viewport(title: string, svg: string, extraClass = ''): string {
 // ── Sheet 1: General Arrangement ─────────────────────────────────────────────
 
 function sheetGeneralArrangement(ctx: SheetCtx, sheetNo: number, count: number): string {
-  const plan = drawPlan(ctx);
-  const elev = drawElevation(ctx);
-  const rows = maxIndex(ctx.subArray.modules.map(m => m.row)) + 1;
-  const cols = maxIndex(ctx.subArray.modules.map(m => m.col)) + 1;
+  const g = planGrid(ctx.subArray, ctx.moduleSpec);
+  const plan = drawPlan(ctx, g);
+  const elev = drawElevation(ctx, g);
   const body = `<div class="grid2">
     ${viewport('PLAN VIEW', plan)}
     ${viewport('ELEVATION A-A', elev)}
   </div>
   <div class="callout">
     <b>GENERAL ARRANGEMENT</b> — ${esc(STRUCT_NAME[ctx.config.structureType])}.
-    Table ${cols} module(s) wide × ${rows} high · tilt ${ctx.config.tilt}° ·
+    Table ${g.cols} module(s) wide × ${g.rows} high · tilt ${ctx.config.tilt}° ·
     azimuth ${ctx.config.azimuth}° · ground clearance ${ctx.config.groundClearanceM} m ·
     leg spacing ${ctx.config.legSpacingM} m · foundation ${esc(labelize(ctx.config.foundationType))} ·
     material ${esc(labelize(ctx.config.material))}. Wind zone ${ctx.config.windZone}
@@ -214,19 +214,10 @@ function sheetGeneralArrangement(ctx: SheetCtx, sheetNo: number, count: number):
   return sheet(ctx, sheetNo, count, 'GENERAL ARRANGEMENT', body);
 }
 
-function drawPlan(ctx: SheetCtx): string {
-  const portrait = ctx.subArray.orientation !== 'landscape';
-  const mw = portrait ? ctx.moduleSpec.widthMm : ctx.moduleSpec.lengthMm;
-  const mh = portrait ? ctx.moduleSpec.lengthMm : ctx.moduleSpec.widthMm;
-  const gap = 20;
-  const cols = maxIndex(ctx.subArray.modules.map(m => m.col)) + 1;
-  const rows = maxIndex(ctx.subArray.modules.map(m => m.row)) + 1;
-  const totalW = cols * mw + (cols - 1) * gap;
-  const totalH = rows * mh + (rows - 1) * gap;
+function drawPlan(ctx: SheetCtx, g: ReturnType<typeof planGrid>): string {
+  const { mw, mh, gap, cols, rows, totalW, totalH, present, inactive } = g;
   const pad = Math.max(totalW, totalH) * 0.16 + 200;
   const d = new SvgDraw(-pad, -pad * 0.7, totalW + pad * 2, totalH + pad * 1.6);
-  const present = new Set(ctx.subArray.modules.map(m => `${m.row}:${m.col}`));
-  const inactive = new Set(ctx.subArray.modules.filter(m => m.active === false).map(m => `${m.row}:${m.col}`));
   for (let rIdx = 0; rIdx < rows; rIdx++) {
     for (let cIdx = 0; cIdx < cols; cIdx++) {
       if (!present.has(`${rIdx}:${cIdx}`)) continue;
@@ -243,14 +234,8 @@ function drawPlan(ctx: SheetCtx): string {
   return d.toSvg();
 }
 
-function drawElevation(ctx: SheetCtx): string {
-  const tilt = ctx.config.tilt * Math.PI / 180;
-  const depthM = ctx.config.tableHeightM || tableDepthM(ctx);
-  const runMm = depthM * Math.cos(tilt) * 1000;
-  const clearMm = ctx.config.groundClearanceM * 1000;
-  const riseMm = depthM * Math.sin(tilt) * 1000;
-  const isRoof = ROOF_TYPES.includes(ctx.config.structureType);
-  const embedMm = isRoof ? 0 : Math.max(0.6, ctx.config.foundationDepthM || 1.2) * 1000;
+function drawElevation(ctx: SheetCtx, g: ReturnType<typeof planGrid>): string {
+  const { runMm, riseMm, clearMm, embedMm, isRoof } = elevationBent(ctx.config, g.rows, g.mh);
   // Drawing y grows downward; ground line sits below the tilted table.
   const groundY = clearMm + riseMm + Math.max(clearMm, 400);
   const pad = Math.max(runMm, groundY) * 0.18 + 300;
@@ -352,13 +337,11 @@ function drawBasePlateDetail(plate: string, anchors: string): string {
 // ── Sheet 3: Module & Purlin Arrangement ─────────────────────────────────────
 
 function sheetArrangement(ctx: SheetCtx, sheetNo: number, count: number): string {
-  const portrait = ctx.subArray.orientation !== 'landscape';
-  const mw = portrait ? ctx.moduleSpec.widthMm : ctx.moduleSpec.lengthMm;
-  const mh = portrait ? ctx.moduleSpec.lengthMm : ctx.moduleSpec.widthMm;
-  const cols = Math.min(6, maxIndex(ctx.subArray.modules.map(m => m.col)) + 1);
-  const gap = 20;
+  const grid = planGrid(ctx.subArray, ctx.moduleSpec);
+  const { mw, mh, gap } = grid;
+  const cols = Math.min(6, grid.cols);
   const totalW = cols * mw + (cols - 1) * gap;
-  const nPurlins = ctx.config.structureType === 'flush_roof' ? 2 : 3;
+  const nPurlins = purlinCount(ctx.config.structureType);
   const pad = totalW * 0.14 + 200;
   const d = new SvgDraw(-pad, -pad * 0.7, totalW + pad * 2, mh + pad * 1.6);
   for (let c = 0; c < cols; c++) {
@@ -464,17 +447,6 @@ function drawPartElevation(part: FabricationPart): string {
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
-function tableDepthM(ctx: SheetCtx): number {
-  const rows = maxIndex(ctx.subArray.modules.map(m => m.row)) + 1;
-  const portrait = ctx.subArray.orientation !== 'landscape';
-  const modLenM = (portrait ? ctx.moduleSpec.lengthMm : ctx.moduleSpec.widthMm) / 1000;
-  return Math.max(modLenM, rows * (modLenM + 0.02));
-}
-
-function maxIndex(arr: number[]): number {
-  return arr.length ? Math.max(...arr) : 0;
-}
-
 function labelize(s: string | undefined): string {
   return String(s ?? '').replace(/_/g, ' ');
 }
@@ -530,6 +502,9 @@ const CSS = `
   .tb-title span { display: block; font-weight: 600; font-size: 10px; color: #0e7490; }
   .tb-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 8px; }
   .tb-sign { margin-top: 3px; border-top: 1px solid #111; padding-top: 2px; font-size: 8px; color: #475569; }
+  .tb-rev { border-collapse: collapse; width: 100%; margin-top: 3px; font-size: 7.5px; }
+  .tb-rev th, .tb-rev td { border: 1px solid #94a3b8; padding: 0 3px; text-align: left; }
+  .tb-rev th { background: #eef2f7; }
   .sheet.divider { justify-content: center; align-items: center; }
   .cover { text-align: center; }
   .cover-idx { font-size: 12px; letter-spacing: 3px; color: #0e7490; font-weight: 700; }

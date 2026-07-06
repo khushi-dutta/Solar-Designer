@@ -100,6 +100,18 @@ describe('buildFabricationDrawingSetHtml', () => {
     expect(flush.parts.some(p => p.role === 'rail')).toBe(true);
   });
 
+  it('splits a role into distinct part sheets when member lengths differ', () => {
+    // A double-row fixed tilt has front and back columns of different heights,
+    // so the Column role must yield more than one numbered part sheet.
+    const { parts } = build('fixed_tilt_double');
+    const columnParts = parts.filter(p => p.role === 'column');
+    expect(columnParts.length).toBeGreaterThan(1);
+    // Distinct lengths, distinct variant names (e.g. "Column Post 1/2").
+    const lengths = new Set(columnParts.map(p => p.lengthMm));
+    expect(lengths.size).toBe(columnParts.length);
+    expect(new Set(columnParts.map(p => p.name)).size).toBe(columnParts.length);
+  });
+
   it('lists the BOM line items on the BOM sheet', () => {
     const { assembly, html } = build('fixed_tilt_single');
     expect(assembly.bom.length).toBeGreaterThan(0);

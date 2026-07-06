@@ -110,44 +110,52 @@ export function deriveFabricationParts(
   const groups = assembly.structuralReport?.connections?.boltGroups;
   const clampDia = 12; // module clamp bolt (standard M12)
 
-  // Representative (longest) member per type + count for quantities.
-  const byRole = new Map<StructuralMemberType, { rep: StructuralMember; maxLen: number; count: number }>();
+  // Group members by (type, section, length): distinct fabricated lengths of the
+  // same role become distinct part sheets (e.g. front vs back column, or the
+  // Tata-style Purlin-1 vs Purlin-2), each with its own quantity.
+  const LEN_BUCKET_MM = 10; // merge lengths within 10 mm (fabrication rounding)
+  const map = new Map<string, { type: StructuralMemberType; rep: StructuralMember; maxLen: number; count: number }>();
   for (const m of assembly.members) {
     if (!FAB_ROLE_ORDER.includes(m.type)) continue;
     const len = dist(m);
-    const prev = byRole.get(m.type);
-    if (!prev) byRole.set(m.type, { rep: m, maxLen: len, count: 1 });
-    else {
-      prev.count += 1;
-      if (len > prev.maxLen) { prev.maxLen = len; prev.rep = m; }
-    }
+    const secSig = `${m.profile ?? 'x'}:${Math.round(m.sectionW * 1000)}x${Math.round(m.sectionH * 1000)}x${m.thicknessMm ?? 0}`;
+    const bucket = Math.round((len * 1000) / LEN_BUCKET_MM) * LEN_BUCKET_MM;
+    const key = `${m.type}|${secSig}|${bucket}`;
+    const prev = map.get(key);
+    if (!prev) map.set(key, { type: m.type, rep: m, maxLen: len, count: 1 });
+    else { prev.count += 1; if (len > prev.maxLen) { prev.maxLen = len; prev.rep = m; } }
   }
 
-  const legSpanMm = Math.max(500, config.legSpacingM * 1000);
-  const parts: FabricationPart[] = [];
-  let partNo = 0;
+  // Order by role, then longest first; number variants within a role.
+  const grouped = [...map.values()]
+    .filter(g => Math.round(g.maxLen * 1000) >= 10)
+    .sort((a, b) => FAB_ROLE_ORDER.indexOf(a.type) - FAB_ROLE_ORDER.indexOf(b.type) || b.maxLen - a.maxLen);
+  const roleTotal = new Map<StructuralMemberType, number>();
+  for (const g of grouped) roleTotal.set(g.type, (roleTotal.get(g.type) || 0) + 1);
 
-  for (const role of FAB_ROLE_ORDER) {
-    const entry = byRole.get(role);
-    if (!entry) continue;
-    const lengthMm = Math.round(entry.maxLen * 1000);
-    if (lengthMm < 10) continue;
-    partNo += 1;
-    const profile = profileFromMember(entry.rep);
-    const holes = holeSchedule(role, lengthMm, legSpanMm, moduleSpec, subArray, groups, clampDia);
+  const legSpanMm = Math.max(500, config.legSpacingM * 1000);
+  const roleSeen = new Map<StructuralMemberType, number>();
+  const parts: FabricationPart[] = [];
+
+  grouped.forEach((g, i) => {
+    const lengthMm = Math.round(g.maxLen * 1000);
+    const idx = (roleSeen.get(g.type) || 0) + 1;
+    roleSeen.set(g.type, idx);
+    const multi = (roleTotal.get(g.type) || 1) > 1;
+    const profile = profileFromMember(g.rep);
     parts.push({
-      partNo,
-      name: ROLE_NAME[role] || role,
-      role,
+      partNo: i + 1,
+      name: multi ? `${ROLE_NAME[g.type] || g.type} ${idx}` : (ROLE_NAME[g.type] || g.type),
+      role: g.type,
       profile,
       profileLabel: profileLabel(profile),
       lengthMm,
-      qty: entry.count,
-      material: MATERIAL_LABEL[entry.rep.material] || entry.rep.material,
-      holes,
-      notes: partNotes(role),
+      qty: g.count,
+      material: MATERIAL_LABEL[g.rep.material] || g.rep.material,
+      holes: holeSchedule(g.type, lengthMm, legSpanMm, moduleSpec, subArray, groups, clampDia),
+      notes: partNotes(g.type),
     });
-  }
+  });
 
   return parts;
 }

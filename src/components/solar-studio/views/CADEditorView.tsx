@@ -118,10 +118,15 @@ export default function CADEditorView() {
   }, [loadDxfText]);
 
   // ── Consume a DXF seeded from elsewhere (e.g. a generated fabrication set) ───
+  // Warn before replacing an existing drawing so unsaved edits aren't clobbered.
+  const entityCountRef = useRef(0);
+  entityCountRef.current = entities.length;
   useEffect(() => {
     const seed = store.cadSeedDxf;
     if (!seed) return;
-    loadDxfText(seed.text, seed.name);
+    const ok = entityCountRef.current === 0
+      || window.confirm('Replace the current CAD drawing with the generated fabrication set? Unsaved edits will be lost.');
+    if (ok) loadDxfText(seed.text, seed.name);
     store.consumeCadSeed();
   }, [store.cadSeedDxf, loadDxfText, store]);
 
