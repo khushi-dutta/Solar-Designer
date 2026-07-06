@@ -358,6 +358,19 @@ export type StructuralMemberType =
   | 'torque_tube' | 'clamp' | 'foundation' | 'ballast'
   | 'l_foot' | 'bearing' | 'drive_unit' | 'crossbeam';
 
+/** An engineered hole/slot on a fabricated member, located along its length. */
+export interface MemberHole {
+  /** Distance from the member's `start` end, in mm along its axis. */
+  atMm: number;
+  kind: 'hole' | 'slot';
+  /** Nominal hole/slot diameter (bolt Ø + clearance), mm. */
+  diameterMm: number;
+  /** Slot elongation along the member axis (mm); omitted for plain holes. */
+  slotLengthMm?: number;
+  /** Which connection produced it (base_plate, rafter_to_column, …). */
+  purpose: string;
+}
+
 export interface StructuralMember {
   type: StructuralMemberType;
   start: [number, number, number]; // [East m, Up m, North m]
@@ -368,6 +381,8 @@ export interface StructuralMember {
   profile?: StructuralProfileType;
   thicknessMm?: number;
   manufacturerKgPerM?: number;
+  /** Engineered bolt holes/slots at real joint locations (see assignMemberHoles). */
+  holes?: MemberHole[];
   metadata?: Record<string, any>;
 }
 
