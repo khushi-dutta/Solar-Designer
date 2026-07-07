@@ -32,8 +32,9 @@ import { generateUnifiedProjectBOM } from '../engine/UnifiedBOMEngine';
 import { exportLayoutDxf } from '../engine/LayoutDxfExport';
 import { exportDrawingSetDxf } from '../engine/DrawingSetDxf';
 import { buildCalcReportHtml, openPrintableReport } from '../engine/StructuralCalcReport';
-import { buildFabricationDrawingSetHtml, buildFabricationDrawingSetHtmlForAll, type FabDrawingSubject } from '../engine/FabricationDrawingSet';
-import { exportFabricationDrawingSetDxf, exportFabricationDrawingSetDxfForAll } from '../engine/FabricationDrawingSetDxf';
+import { buildFabricationDrawingSetHtml } from '../engine/FabricationDrawingSet';
+import { exportFabricationDrawingSetDxf } from '../engine/FabricationDrawingSetDxf';
+import { generateFabricationBatch, type FabricationBatchItem } from '../engine/FabricationBatch';
 import { DEFAULT_SOIL_PROFILE } from '../engine/GeotechModel';
 
 import SunPathPanel from './SunPathPanel';
@@ -1953,9 +1954,9 @@ function downloadDxf(text: string, filename: string) {
   URL.revokeObjectURL(url);
 }
 
-/** Build a fabrication-drawing subject (assembly + resolved config) per sub-array. */
-function collectFabricationSubjects(store: any): FabDrawingSubject[] {
-  const subjects: FabDrawingSubject[] = [];
+/** Collect the plain-data inputs the batch worker needs, one per sub-array. */
+function collectFabricationItems(store: any): FabricationBatchItem[] {
+  const items: FabricationBatchItem[] = [];
   for (const sa of store.subArrays) {
     const spec = MODULE_DATABASE.find(m => m.id === sa.moduleSpecId);
     if (!spec || !sa.modules?.length) continue;
@@ -1963,24 +1964,41 @@ function collectFabricationSubjects(store: any): FabDrawingSubject[] {
     const siteLat = store.locationData?.lat ?? store.projectOrigin?.lat ?? store.latitude;
     const siteLng = store.locationData?.lng ?? store.projectOrigin?.lng;
     const baseElevationM = roof ? (roof.baseHeight || 0) + (roof.height || 3) + 0.2 : 0;
-    const assembly = generateStructure({ subArray: sa, moduleSpec: spec, pxPerMeter: store.pxPerMeter, baseElevationM, siteLat, siteLng, roof });
-    const config = resolveMountingConfig(sa, { lat: siteLat, lng: siteLng }, roof);
-    subjects.push({ assembly, config, moduleSpec: spec, subArray: sa });
+    items.push({ subArray: sa, moduleSpec: spec, roof, baseElevationM, siteLat, siteLng, pxPerMeter: store.pxPerMeter });
   }
-  return subjects;
+  return items;
 }
 
-function exportAllFabricationSets(store: any, format: 'pdf' | 'cad') {
+async function exportAllFabricationSets(store: any, format: 'pdf' | 'cad') {
+  // The structural solve for every sub-array is CPU-bound, so it runs in a Web
+  // Worker (FabricationBatch) — the click handler only gathers plain data.
+  const items = collectFabricationItems(store);
+  if (items.length === 0) { alert('No mounting sub-arrays to draw. Place some modules first.'); return; }
+  const meta = { projectName: (store.projectConfig as any)?.name, location: store.weatherData?.windZoneReference || undefined };
+
+  // For PDF the window must open synchronously inside the click gesture or
+  // popup blockers will eat it — open a placeholder now, fill it when ready.
+  let printWin: Window | null = null;
+  if (format === 'pdf') {
+    printWin = window.open('', '_blank');
+    if (!printWin) { alert('Popup blocked — allow popups to print the drawing set.'); return; }
+    printWin.document.write('<title>Fabrication Drawing Set</title><p style="font-family:sans-serif;padding:24px">Generating fabrication drawing set…</p>');
+  }
+
   try {
-    const subjects = collectFabricationSubjects(store);
-    if (subjects.length === 0) { alert('No mounting sub-arrays to draw. Place some modules first.'); return; }
-    const meta = { projectName: (store.projectConfig as any)?.name, location: store.weatherData?.windZoneReference || undefined };
-    if (format === 'pdf') {
-      openPrintableReport(buildFabricationDrawingSetHtmlForAll(subjects, meta));
+    const result = await generateFabricationBatch({ items, meta, format });
+    if (format === 'pdf' && printWin) {
+      if (printWin.closed) return; // user gave up while generating
+      printWin.document.open();
+      printWin.document.write(result);
+      printWin.document.close();
+      printWin.focus();
+      setTimeout(() => { try { printWin!.print(); } catch { /* user can print manually */ } }, 400);
     } else {
-      store.openInCadEditor(exportFabricationDrawingSetDxfForAll(subjects, meta), `${(store.projectConfig as any)?.name || 'project'}-fabrication.dxf`);
+      store.openInCadEditor(result, `${(store.projectConfig as any)?.name || 'project'}-fabrication.dxf`);
     }
   } catch (e: any) {
+    printWin?.close();
     alert('Error generating fabrication drawings: ' + e.message);
     console.error(e);
   }
