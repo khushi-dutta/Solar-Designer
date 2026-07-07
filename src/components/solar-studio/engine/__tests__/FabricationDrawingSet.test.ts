@@ -112,6 +112,43 @@ describe('buildFabricationDrawingSetHtml', () => {
     expect(new Set(columnParts.map(p => p.name)).size).toBe(columnParts.length);
   });
 
+  it('stamps engineered holes on members at real joint intersections', () => {
+    const { assembly } = build('fixed_tilt_double');
+    const columns = assembly.members.filter(m => m.type === 'column');
+    const rafters = assembly.members.filter(m => m.type === 'rafter');
+    expect(columns.length).toBeGreaterThan(0);
+    expect(rafters.length).toBeGreaterThan(0);
+
+    // Every column carries a base-plate anchor hole and a rafter connection.
+    for (const col of columns) {
+      const purposes = (col.holes || []).map(h => h.purpose);
+      expect(purposes).toContain('base_plate');
+      expect(purposes).toContain('rafter_to_column');
+    }
+    // Each rafter is crossed by purlins → slotted purlin fixings at true stations.
+    for (const raf of rafters) {
+      const slots = (raf.holes || []).filter(h => h.purpose === 'purlin_to_rafter');
+      expect(slots.length).toBeGreaterThan(0);
+      const lenMm = Math.hypot(raf.end[0] - raf.start[0], raf.end[1] - raf.start[1], raf.end[2] - raf.start[2]) * 1000;
+      for (const s of slots) {
+        expect(s.atMm).toBeGreaterThan(0);
+        expect(s.atMm).toBeLessThan(lenMm);
+      }
+    }
+  });
+
+  it('part sheets read engineered member holes, not synthesized ones', () => {
+    const { assembly, parts } = build('fixed_tilt_double');
+    const bolt = (c: string) => assembly.structuralReport!.connections!.boltGroups.find(g => g.connection === c)!;
+    const column = parts.find(p => p.role === 'column')!;
+    // Diameters come from the IS 800 connection design (+2mm clearance) and the
+    // notes carry the engineered purpose labels.
+    expect(column.holes.some(h => h.diaMm === bolt('base_plate').diameterMm + 2 && h.note === 'Base plate anchor')).toBe(true);
+    expect(column.holes.some(h => h.note === 'Rafter-column connection')).toBe(true);
+    const rafterPart = parts.find(p => p.role === 'rafter')!;
+    expect(rafterPart.holes.some(h => h.kind === 'slot' && h.note === 'Purlin fixing')).toBe(true);
+  });
+
   it('lists the BOM line items on the BOM sheet', () => {
     const { assembly, html } = build('fixed_tilt_single');
     expect(assembly.bom.length).toBeGreaterThan(0);

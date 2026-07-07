@@ -152,13 +152,54 @@ export function deriveFabricationParts(
       lengthMm,
       qty: g.count,
       material: MATERIAL_LABEL[g.rep.material] || g.rep.material,
-      holes: holeSchedule(g.type, lengthMm, legSpanMm, moduleSpec, subArray, groups, clampDia),
+      holes: memberHoles(g.rep, g.type, lengthMm, moduleSpec, subArray, clampDia)
+        ?? holeSchedule(g.type, lengthMm, legSpanMm, moduleSpec, subArray, groups, clampDia),
       notes: partNotes(g.type),
     });
   });
 
   return parts;
 }
+
+/**
+ * Engineered hole schedule read straight off the member (stamped by
+ * `assignMemberHoles` in the structural engine at true joint intersections).
+ * Module-clamp slots are standard hardware at module pitch, so they are merged
+ * on top for purlins/rails. Returns null when the member carries no holes,
+ * letting the standards-based synthesis take over (legacy assemblies).
+ */
+function memberHoles(
+  rep: StructuralMember,
+  role: string,
+  lengthMm: number,
+  moduleSpec: ModuleSpec,
+  subArray: DesignSubArray,
+  clampDia: number,
+): FabHole[] | null {
+  if (!rep.holes || rep.holes.length === 0) return null;
+  const holes: FabHole[] = rep.holes.map(h => ({
+    atMm: h.atMm,
+    kind: h.kind,
+    diaMm: h.diameterMm,
+    slotLenMm: h.slotLengthMm ?? 0,
+    note: PURPOSE_LABEL[h.purpose] || h.purpose.replace(/_/g, ' '),
+  }));
+  if (role === 'purlin' || role === 'rail') {
+    const modPitchMm = (subArray.orientation === 'landscape' ? moduleSpec.lengthMm : moduleSpec.widthMm) + 20;
+    const nMods = Math.max(1, Math.floor(lengthMm / modPitchMm));
+    for (let i = 1; i < nMods; i++) {
+      holes.push({ atMm: i * modPitchMm, kind: 'slot', diaMm: clampDia + 2, slotLenMm: 20, note: 'Module clamp' });
+    }
+  }
+  return dedupe(holes, lengthMm);
+}
+
+const PURPOSE_LABEL: Record<string, string> = {
+  base_plate: 'Base plate anchor',
+  rafter_to_column: 'Rafter-column connection',
+  purlin_to_rafter: 'Purlin fixing',
+  brace_end: 'Brace end connection',
+};
 
 /** Standards-based hole/slot pattern along a part's length. */
 function holeSchedule(

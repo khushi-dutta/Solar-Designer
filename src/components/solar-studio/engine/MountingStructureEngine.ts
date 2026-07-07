@@ -282,6 +282,11 @@ export function generateStructure(input: StructureGenerationInput): StructuralAs
     );
   }
 
+  // Engineer bolt holes/slots onto the fabricated members at the *actual*
+  // joint locations (member-segment intersections), using the capacity-designed
+  // bolt diameters. Drawing generators read these instead of synthesizing.
+  assignMemberHoles(draft.members, design.report.connections);
+
   return {
     ...draft,
     bom: generateBOM(draft, input.subArray, config, input.roof, input, { terrainSchedule, connectionDesign: design.report.connections, thermalExpansion: design.report.thermalExpansion }),
@@ -321,7 +326,9 @@ export function generateElevatedRooftop(input: StructureGenerationInput, config 
       addFoundation(foundations, frontBase, ctx, ctx.foundationW);
       addFoundation(foundations, backBase, ctx, ctx.foundationW);
     }
-    addRailPair(members, table, ctx, 0.18, 0.82);
+    // Rails sit directly on the column lines so the posts actually carry them
+    // (and the joint-hole engine finds the real column↔rail intersections).
+    addRailPair(members, table, ctx, zFraction(table, frontZ), zFraction(table, backZ));
   }
 
   return { members, foundations };
@@ -436,7 +443,8 @@ export function generateBallasted(input: StructureGenerationInput, config = reso
       addFoundation(foundations, backBase, ctx, 0.6, 'ballast');
     }
 
-    addRailPair(members, table, ctx, 0.2, 0.8, 'aluminum');
+    // Rails on the column lines (see generateElevatedRooftop).
+    addRailPair(members, table, ctx, zFraction(table, frontZ), zFraction(table, backZ), 'aluminum');
   }
 
   return { members, foundations };
@@ -984,6 +992,11 @@ function supportEdgeZ(table: ReturnType<typeof buildTables>[number], direction: 
   return direction * (table.height / 2 - inset);
 }
 
+/** Convert a local-z position to the 0..1 depth fraction addRailPair expects. */
+function zFraction(table: ReturnType<typeof buildTables>[number], z: number): number {
+  return (z + table.height / 2) / table.height;
+}
+
 function addFoundation(foundations: FoundationDescriptor[], pos: Vec3, ctx: ReturnType<typeof makeContext>, widthM: number, overrideType = ctx.config.foundationType) {
   foundations.push({
     type: overrideType,
@@ -1033,8 +1046,9 @@ function distance(a: Vec3, b: Vec3): number {
   return Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
 }
 
-function round(n: number): number {
-  return Math.round(n * 100) / 100;
+function round(n: number, dp = 2): number {
+  const f = 10 ** dp;
+  return Math.round(n * f) / f;
 }
 
 function materialLabel(material: StructuralMaterial | string | undefined): string {
@@ -1045,6 +1059,115 @@ function materialLabel(material: StructuralMaterial | string | undefined): strin
 function foundationLabel(type: string | undefined): string {
   if (!type) return 'Unknown';
   return type.replace('_', ' ');
+}
+
+// ─── Engineered member holes ─────────────────────────────────────────────────
+//
+// Locates every structural joint by geometry (closest approach between member
+// segments) and stamps a MemberHole on both members at the true station along
+// their axes, using the IS 800 capacity-designed bolt diameters. Drawing
+// generators (fabricationParts) read `member.holes` directly, so the part
+// sheets show the holes the structure actually needs, where it needs them.
+
+/** Members within this distance (m) of each other are treated as a joint. */
+const JOINT_TOLERANCE_M = 0.2;
+
+/** IS 800 practical end distance (mm) for a bolt of nominal diameter d. */
+function boltEndDistanceMm(d: number): number {
+  return Math.max(25, Math.round(1.5 * (d + 2)));
+}
+
+/** Closest approach between two 3D segments → params t1,t2 (0..1) + distance. */
+function segmentClosest(a1: Vec3, a2: Vec3, b1: Vec3, b2: Vec3): { t1: number; t2: number; dist: number } {
+  const d1: Vec3 = [a2[0] - a1[0], a2[1] - a1[1], a2[2] - a1[2]];
+  const d2: Vec3 = [b2[0] - b1[0], b2[1] - b1[1], b2[2] - b1[2]];
+  const r: Vec3 = [a1[0] - b1[0], a1[1] - b1[1], a1[2] - b1[2]];
+  const a = dot(d1, d1), e = dot(d2, d2), f = dot(d2, r);
+  let t1 = 0, t2 = 0;
+  if (a <= 1e-12 && e <= 1e-12) { t1 = 0; t2 = 0; }
+  else if (a <= 1e-12) { t2 = clamp01(f / e); }
+  else {
+    const c = dot(d1, r);
+    if (e <= 1e-12) { t1 = clamp01(-c / a); }
+    else {
+      const b = dot(d1, d2);
+      const denom = a * e - b * b;
+      t1 = denom > 1e-12 ? clamp01((b * f - c * e) / denom) : 0;
+      t2 = clamp01((b * t1 + f) / e);
+      t1 = clamp01((b * t2 - c) / a);
+    }
+  }
+  const p: Vec3 = [a1[0] + d1[0] * t1, a1[1] + d1[1] * t1, a1[2] + d1[2] * t1];
+  const q: Vec3 = [b1[0] + d2[0] * t2, b1[1] + d2[1] * t2, b1[2] + d2[2] * t2];
+  return { t1, t2, dist: distance(p, q) };
+}
+
+function dot(a: Vec3, b: Vec3): number { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+function clamp01(v: number): number { return Math.max(0, Math.min(1, v)); }
+
+export function assignMemberHoles(members: StructuralMember[], connections?: ConnectionDesignSummary): void {
+  const dia = (conn: string, fallback: number): number =>
+    (connections?.boltGroups.find(g => g.connection === conn)?.diameterMm ?? fallback) + 2; // +2mm clearance
+
+  const baseDia = dia('base_plate', 16);
+  const rcDia = dia('rafter_to_column', 12);
+  const prDia = dia('purlin_to_rafter', 12);
+
+  const addHole = (m: StructuralMember, atMm: number, diameterMm: number, purpose: string, slotLengthMm?: number) => {
+    const lenMm = distance(m.start, m.end) * 1000;
+    if (lenMm < 10) return;
+    // Joints landing at a member end are pulled in to the IS 800 end distance
+    // so the hole is actually fabricable.
+    const edge = Math.min(boltEndDistanceMm(diameterMm - 2), lenMm / 2 - 3);
+    const at = Math.round(Math.min(lenMm - edge, Math.max(edge, atMm)));
+    m.holes = m.holes || [];
+    // Skip a duplicate landing on the same station from a neighbouring joint.
+    if (m.holes.some(h => Math.abs(h.atMm - at) < 6 && h.purpose === purpose)) return;
+    m.holes.push({ atMm: at, kind: slotLengthMm ? 'slot' : 'hole', diameterMm, slotLengthMm, purpose });
+  };
+
+  const columns = members.filter(m => m.type === 'column');
+  const rafters = members.filter(m => m.type === 'rafter' || m.type === 'torque_tube');
+  const flexural = members.filter(m => ['purlin', 'rail', 'crossbeam'].includes(m.type));
+  const braces = members.filter(m => m.type === 'brace');
+
+  // Column ↔ rafter/torque-tube joints + column base anchors.
+  for (const col of columns) {
+    const colLenMm = distance(col.start, col.end) * 1000;
+    addHole(col, boltEndDistanceMm(baseDia - 2), baseDia, 'base_plate');
+    for (const raf of rafters) {
+      const j = segmentClosest(col.start, col.end, raf.start, raf.end);
+      if (j.dist > JOINT_TOLERANCE_M) continue;
+      addHole(col, j.t1 * colLenMm, rcDia, 'rafter_to_column');
+      addHole(raf, j.t2 * distance(raf.start, raf.end) * 1000, rcDia, 'rafter_to_column');
+    }
+  }
+
+  // Purlin/rail ↔ rafter (or ↔ column when no rafters exist, e.g. tracker rails
+  // over posts / flush-roof rails over L-feet lines) — slotted for adjustment.
+  const supports = rafters.length ? rafters : columns;
+  for (const p of flexural) {
+    const pLenMm = distance(p.start, p.end) * 1000;
+    for (const s of supports) {
+      const j = segmentClosest(p.start, p.end, s.start, s.end);
+      if (j.dist > JOINT_TOLERANCE_M) continue;
+      addHole(p, j.t1 * pLenMm, prDia, 'purlin_to_rafter', 30);
+      // Reciprocal fixing on the support: slotted on rafters, a plain hole near
+      // the head of a column when the rail sits directly on posts.
+      if (s.type === 'rafter') addHole(s, j.t2 * distance(s.start, s.end) * 1000, prDia, 'purlin_to_rafter', 20);
+      else addHole(s, j.t2 * distance(s.start, s.end) * 1000, prDia, 'purlin_to_rafter');
+    }
+  }
+
+  // Braces bolt at both ends (slotted for fit-up, like the reference drawings).
+  for (const b of braces) {
+    const lenMm = distance(b.start, b.end) * 1000;
+    addHole(b, boltEndDistanceMm(rcDia - 2), rcDia, 'brace_end', 30);
+    addHole(b, lenMm - boltEndDistanceMm(rcDia - 2), rcDia, 'brace_end', 30);
+  }
+
+  // Keep stations ordered for the dimension chains.
+  for (const m of members) if (m.holes) m.holes.sort((x, y) => x.atMm - y.atMm);
 }
 
 function structureTypeFromTemplate(templateType: DesignSubArray['templateType'], structType?: string): MountingStructureType {
