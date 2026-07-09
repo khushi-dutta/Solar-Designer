@@ -1871,6 +1871,46 @@ function MountingStructurePanel({ subArray }: { subArray: DesignSubArray }) {
               </>
             )}
 
+            <div
+              style={{
+                marginTop: 10,
+                background: '#131824',
+                border: '1px solid #3b82f666',
+                borderRadius: 8,
+                padding: 10,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span style={{ fontSize: 11, fontWeight: 600, color: '#60a5fa' }}>⛈️ Thunderstorm & Aero-Uplift Lab</span>
+                <span style={{ fontSize: 10, color: '#94a3b8' }}>IS 875-3 Simulation</span>
+              </div>
+              <div style={{ fontSize: 11, color: '#cbd5e1', lineHeight: 1.4 }}>
+                Simulate extreme wind & rainfall to calculate critical lift-off speed (V<sub>crit</sub>) where array detaches from roof.
+              </div>
+              <button
+                onClick={() => {
+                  store.setViewMode('3d');
+                  store.setThunderstormSim({ enabled: true, autoSurge: false });
+                }}
+                style={{
+                  background: '#2563eb',
+                  border: 'none',
+                  borderRadius: 6,
+                  padding: '6px 10px',
+                  color: '#fff',
+                  fontSize: 11,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  marginTop: 4,
+                }}
+              >
+                Launch 3D Thunderstorm Animation →
+              </button>
+            </div>
+
             <div className="panel-section-title" style={{ marginTop: 12 }}>Member Checks (IS 800)</div>
             {structReport.checks.map((c, i) => (
               <div key={i} className="panel-field-row" style={{ alignItems: 'center' }}>

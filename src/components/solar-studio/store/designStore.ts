@@ -449,6 +449,16 @@ interface DesignStoreState {
   diagnosticPoint: { x: number; y: number; z: number; roofId: string } | null;
   setDiagnosticPoint: (pt: { x: number; y: number; z: number; roofId: string } | null) => void;
 
+  // Thunderstorm & Aerodynamic Uplift Simulation
+  thunderstormSim: {
+    enabled: boolean;
+    windSpeedMs: number;
+    rainfallRateMmHr: number;
+    autoSurge: boolean;
+    detachmentTriggered: boolean;
+  };
+  setThunderstormSim: (updates: Partial<DesignStoreState['thunderstormSim']>) => void;
+
   // Energy results
   energyResults: {
     calculated: boolean;
@@ -932,6 +942,18 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
   // Diagnostic mode
   diagnosticPoint: null,
   setDiagnosticPoint: (pt) => set({ diagnosticPoint: pt }),
+
+  // Thunderstorm & Aerodynamic Uplift Simulation
+  thunderstormSim: {
+    enabled: false,
+    windSpeedMs: 32,
+    rainfallRateMmHr: 45,
+    autoSurge: false,
+    detachmentTriggered: false,
+  },
+  setThunderstormSim: (updates) => set((s) => ({
+    thunderstormSim: { ...s.thunderstormSim, ...updates },
+  })),
 
   // Energy results
   energyResults: {

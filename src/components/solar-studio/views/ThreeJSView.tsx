@@ -23,6 +23,8 @@ import { generateStructure, resolveMountingConfig } from '../engine/MountingStru
 import type { StructuralMember, StructuralMaterial, StructuralAssembly, DesignSubArray } from '../store/types';
 import { pointInPolygon, getMercatorMetersPerPixel, insetPolygon } from '../utils/geometry';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { ThunderstormSimulationModal } from './ThunderstormSimulationModal';
+import { calculateThunderstormUplift } from '../engine/ThunderstormAeroEngine';
 
 // ─── PV module face texture ──────────────────────────────────────────────────
 // Procedural half-cut cell grid + busbars, drawn in light greys so the
@@ -308,6 +310,25 @@ export default function ThreeJSView() {
         >
           {isRaining ? 'Clear Sky ☀️' : 'Simulate Rain 🌧️'}
         </button>
+        <button
+          onClick={() => store.setThunderstormSim({ enabled: !store.thunderstormSim?.enabled })}
+          style={{
+            background: store.thunderstormSim?.enabled ? '#ef4444' : '#1e293b',
+            border: store.thunderstormSim?.enabled ? '1px solid #f87171' : '1px solid #334155',
+            borderRadius: 6,
+            padding: '6px 12px',
+            color: '#ffffff',
+            cursor: 'pointer',
+            fontSize: 11,
+            fontWeight: 600,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 4,
+            transition: 'all 0.2s',
+          }}
+        >
+          {store.thunderstormSim?.enabled ? 'Close Thunderstorm Lab ⛈️' : '⛈️ Thunderstorm & Uplift Lab'}
+        </button>
       </div>
 
       {/* Recenter button */}
@@ -446,7 +467,8 @@ export default function ThreeJSView() {
           />
           <DynamicLighting store={store} isRaining={isRaining} />
           <SunLight store={store} isRaining={isRaining} />
-          {isRaining && <Rain />}
+          {(isRaining || store.thunderstormSim?.enabled) && <Rain store={store} />}
+          <ThunderstormLightningEffect store={store} />
 
           {/* Ground */}
           <Suspense fallback={null}>
@@ -515,6 +537,9 @@ export default function ThreeJSView() {
           <CameraCollider store={store} controlsRef={controlsRef} />
         </Suspense>
       </Canvas>
+      {store.thunderstormSim?.enabled && (
+        <ThunderstormSimulationModal onClose={() => store.setThunderstormSim({ enabled: false })} />
+      )}
     </div>
   );
 }
@@ -749,7 +774,7 @@ function DynamicLighting({ store, isRaining }: { store: any; isRaining: boolean 
 
 // ─── Rain Particle System ──────────────────────────────────────────────────────
 
-function Rain() {
+function Rain({ store }: { store?: any }) {
   const count = 12000;
   const pointsRef = useRef<THREE.Points>(null!);
 
@@ -776,11 +801,16 @@ function Rain() {
     // We want to limit delta to avoid giant jumps on tab unfocus
     const dt = Math.min(delta, 0.1);
 
+    const sim = store?.thunderstormSim;
+    const windSpeed = (sim && sim.enabled) ? sim.windSpeedMs : 5;
+    const rainMult = (sim && sim.enabled) ? Math.max(0.6, sim.rainfallRateMmHr / 35) : 1;
+    const driftX = windSpeed * 0.7 * dt;
+
     for (let i = 0; i < count; i++) {
       // Fall down
-      arr[i * 3 + 1] -= velocities[i] * dt;
-      // Add a bit of wind drift (slanted rain looks way more realistic!)
-      arr[i * 3] += 1.5 * dt; // slight drift in +X
+      arr[i * 3 + 1] -= velocities[i] * rainMult * dt;
+      // Slanted wind-driven rain drift
+      arr[i * 3] += driftX;
 
       // Reset when it goes below the ground (Y < 0)
       if (arr[i * 3 + 1] < 0) {
@@ -827,6 +857,108 @@ function Rain() {
       />
     </points>
   );
+}
+
+function ThunderstormLightningEffect({ store }: { store: any }) {
+  const [flashIntensity, setFlashIntensity] = useState(0);
+  const sim = store.thunderstormSim;
+
+  useFrame((_state, delta) => {
+    if (!sim || !sim.enabled) {
+      if (flashIntensity > 0) setFlashIntensity(0);
+      return;
+    }
+    // Random lightning strike flashes during severe storm
+    if (Math.random() < 0.015 && sim.windSpeedMs > 20) {
+      setFlashIntensity(6 + Math.random() * 8);
+    } else if (flashIntensity > 0) {
+      setFlashIntensity((prev) => Math.max(0, prev - delta * 22));
+    }
+  });
+
+  if (flashIntensity <= 0) return null;
+  return <directionalLight position={[20, 70, -15]} intensity={flashIntensity} color="#e0f2fe" />;
+}
+
+function ThunderstormAnimatedArray({ sa, store, children }: { sa: DesignSubArray; store: any; children: React.ReactNode }) {
+  const groupRef = useRef<THREE.Group>(null!);
+  const timeRef = useRef<number>(0);
+  const airborneStateRef = useRef<{ liftY: number; driftX: number; driftZ: number; rotX: number; rotZ: number }>({
+    liftY: 0, driftX: 0, driftZ: 0, rotX: 0, rotZ: 0
+  });
+
+  // Derive V_crit from the real engine — same calculation the HUD modal uses
+  const critVb = useMemo(() => {
+    const sim = store.thunderstormSim;
+    if (!sim || !sim.enabled) return 999;
+    const modulesCount = sa.modules?.length || 10;
+    const roof = store.roofs.find((r: any) => r.id === sa.roofId);
+    const mc = resolveMountingConfig(sa, store.locationData, roof);
+    const heightM = (roof?.baseHeight || 0) + (roof?.height || 3) + mc.groundClearanceM;
+    const result = calculateThunderstormUplift({
+      basicWindSpeedMs: sim.windSpeedMs,
+      rainfallRateMmHr: sim.rainfallRateMmHr,
+      structureType: mc.structureType,
+      tiltDeg: mc.tilt,
+      tableAreaM2: Math.max(12, modulesCount * 2.2),
+      deadWeightKN: Math.max(2.5, modulesCount * 0.25),
+      numAnchors: 4,
+      anchorPulloutCapacityKN: 4.5,
+      heightAboveGroundM: heightM,
+      terrainCategory: mc.terrainCategory || 2,
+    });
+    return result.criticalWindSpeedMs;
+  }, [
+    sa.modules?.length, sa.roofId, sa.mountingConfig, sa.tilt, sa.templateType,
+    store.roofs, store.locationData,
+    store.thunderstormSim?.enabled, store.thunderstormSim?.rainfallRateMmHr,
+  ]);
+
+  useFrame((_state, delta) => {
+    if (!groupRef.current) return;
+    const sim = store.thunderstormSim;
+    if (!sim || !sim.enabled) {
+      groupRef.current.position.set(0, 0, 0);
+      groupRef.current.rotation.set(0, 0, 0);
+      airborneStateRef.current = { liftY: 0, driftX: 0, driftZ: 0, rotX: 0, rotZ: 0 };
+      return;
+    }
+
+    const dt = Math.min(delta, 0.1);
+    timeRef.current += dt;
+
+    if (sim.windSpeedMs >= critVb) {
+      const overV = sim.windSpeedMs - critVb + 3;
+      airborneStateRef.current.liftY += overV * 0.85 * dt;
+      airborneStateRef.current.driftX += overV * 0.55 * dt;
+      airborneStateRef.current.rotX += 1.6 * dt;
+      airborneStateRef.current.rotZ += 0.8 * dt;
+
+      groupRef.current.position.set(
+        airborneStateRef.current.driftX,
+        airborneStateRef.current.liftY,
+        0
+      );
+      groupRef.current.rotation.set(
+        airborneStateRef.current.rotX,
+        0,
+        airborneStateRef.current.rotZ
+      );
+    } else if (sim.windSpeedMs >= critVb * 0.73) {
+      const shakeMag = ((sim.windSpeedMs / critVb) - 0.73) * 0.45;
+      const vy = Math.abs(Math.sin(timeRef.current * 40)) * shakeMag;
+      const rx = Math.cos(timeRef.current * 32) * shakeMag * 0.2;
+      groupRef.current.position.set(0, vy, 0);
+      groupRef.current.rotation.set(rx, 0, 0);
+      airborneStateRef.current = { liftY: 0, driftX: 0, driftZ: 0, rotX: 0, rotZ: 0 };
+    } else {
+      groupRef.current.position.set(0, 0, 0);
+      groupRef.current.rotation.set(0, 0, 0);
+      airborneStateRef.current = { liftY: 0, driftX: 0, driftZ: 0, rotX: 0, rotZ: 0 };
+    }
+  });
+
+  return <group ref={groupRef}>{children}</group>;
 }
 
 export function SunPaths3D({ store }: { store: any }) {
@@ -1440,10 +1572,12 @@ function StructureSystem3DWrapper({ sa, store, hour, getIrradianceColor, stringC
            }
         }}
       >
-        <StructureSystem3D 
-          key={`${sa.id}-${sa.tableRows}-${sa.tableCols}-${sa.rowSpacing}-${sa.tableSpacing}-${sa.tilt}-${sa.azimuth}-${sa.mountHeight}-${sa.structureType}-${sa.templateType}-${sa.modules?.length ?? 0}`} 
-          sa={sa} store={store} hour={hour} getIrradianceColor={getIrradianceColor} stringColorMap={stringColorMap} 
-        />
+        <ThunderstormAnimatedArray sa={sa} store={store}>
+          <StructureSystem3D 
+            key={`${sa.id}-${sa.tableRows}-${sa.tableCols}-${sa.rowSpacing}-${sa.tableSpacing}-${sa.tilt}-${sa.azimuth}-${sa.mountHeight}-${sa.structureType}-${sa.templateType}-${sa.modules?.length ?? 0}`} 
+            sa={sa} store={store} hour={hour} getIrradianceColor={getIrradianceColor} stringColorMap={stringColorMap} 
+          />
+        </ThunderstormAnimatedArray>
       </group>
 
       {isDragging && dragPos && activeRoof && (
