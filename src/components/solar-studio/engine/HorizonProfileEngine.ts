@@ -182,3 +182,50 @@ export function calculateHorizonProfile(input: HorizonProfileInput): HorizonProf
     skyDomeBlockedPct: Math.round(skyDomeBlockedPct * 10) / 10,
   };
 }
+
+// ─── Store integration ───────────────────────────────────────────────────────
+
+/**
+ * Derive the site horizon profile (azimuth-binned elevation angles) from the
+ * design store: ray-casts the imported DEM surface (when present) and treats
+ * tall drawn obstructions (buildings, trees ≥ 2m) as horizon obstacle boxes.
+ * Observer is the module-field centroid. Returns null when there is nothing
+ * to cast against (flat open site) so callers keep the open-sky default.
+ */
+export function computeSiteHorizonProfile(store: any): number[] | null {
+  const px = store.pxPerMeter || 25;
+  const surface: TerrainSurface | undefined = store.demSurface || undefined;
+
+  const obstacles: ObstacleBox[] = [];
+  for (const o of store.obstructions || []) {
+    const h = o.height || ((o.trunkHeight || 0) + (o.crownHeight || 0));
+    if (!h || h < 2) continue; // low objects: near-shading, not horizon
+    if (o.vertices && o.vertices.length >= 3) {
+      const xs = o.vertices.map((v: any) => v.x / px);
+      const zs = o.vertices.map((v: any) => v.y / px);
+      const minX = Math.min(...xs), maxX = Math.max(...xs);
+      const minZ = Math.min(...zs), maxZ = Math.max(...zs);
+      obstacles.push({
+        x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, baseElevationM: 0,
+        heightM: h, widthX: Math.max(0.5, maxX - minX), lengthZ: Math.max(0.5, maxZ - minZ),
+      });
+    } else if (o.center) {
+      const r = Math.max(0.5, o.radius ? o.radius / px : (o.crownRadius || 2));
+      obstacles.push({
+        x: o.center.x / px, z: o.center.y / px, baseElevationM: 0,
+        heightM: h, widthX: 2 * r, lengthZ: 2 * r,
+      });
+    }
+  }
+
+  if (!surface && obstacles.length === 0) return null;
+
+  const mods = (store.subArrays || []).flatMap((sa: any) => sa.modules || []);
+  if (mods.length === 0) return null;
+  const observerX = mods.reduce((s: number, m: any) => s + m.x, 0) / mods.length / px;
+  const observerZ = mods.reduce((s: number, m: any) => s + m.y, 0) / mods.length / px;
+
+  const result = calculateHorizonProfile({ observerX, observerZ, terrain: surface, obstacles });
+  // All-zero profile = open sky; return null so the default path is used.
+  return result.maxHorizonDeg > 0.1 ? result.horizonElevationsDeg : null;
+}

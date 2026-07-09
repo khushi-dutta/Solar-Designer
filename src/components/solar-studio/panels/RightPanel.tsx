@@ -24,6 +24,7 @@ import { DEFAULT_MOUNTING_CONFIGS } from '../store/types';
 import { uid, polygonArea, shadowFreeRowSpacing, obstructionToPolygon, insetPolygon, insetPolygonPerEdge } from '../utils/geometry';
 import { runPlacement, autoRowSpacingPx } from '../engine/PlacementEngine';
 import { aggregateSystemYield, energyOptionsToYield } from '../engine/SystemYield';
+import { computeSiteHorizonProfile } from '../engine/HorizonProfileEngine';
 import { calculateWireSize } from '../engine/WireSizeCalc';
 import { calculateStringWireLength3D } from '../engine/WireRoutingEngine';
 import { generateStructure, resolveMountingConfig } from '../engine/MountingStructureEngine';
@@ -32,6 +33,9 @@ import { generateUnifiedProjectBOM } from '../engine/UnifiedBOMEngine';
 import { exportLayoutDxf } from '../engine/LayoutDxfExport';
 import { exportDrawingSetDxf } from '../engine/DrawingSetDxf';
 import { buildCalcReportHtml, openPrintableReport } from '../engine/StructuralCalcReport';
+import { runDesignRulesCheck } from '../engine/ProductizationEngine';
+import { exportStructureIfc } from '../engine/IfcExport';
+import { exportStructure3DDxf } from '../engine/Structure3DExport';
 import { buildFabricationDrawingSetHtml } from '../engine/FabricationDrawingSet';
 import { exportFabricationDrawingSetDxf } from '../engine/FabricationDrawingSetDxf';
 import { generateFabricationBatch } from '../engine/FabricationBatchClient';
@@ -302,6 +306,9 @@ function DesignSummary() {
       measuredResource: store.weatherData.measuredResource,
       hourlyWeather: store.weatherData.hourly,
       ...energyOptionsToYield(store.energyOptions),
+      ...(store.energyOptions.horizonElevationDeg === 0
+        ? { horizonProfile: computeSiteHorizonProfile(store) }
+        : {}),
     });
 
     if (y.annualKwh === 0) return null;
@@ -317,7 +324,7 @@ function DesignSummary() {
       clippingLossPct: y.clippingLossPct,
       totalKw: y.totalKw,
     };
-  }, [totalModules, store.subArrays, effectiveInverters, store.latitude, store.solarAccess, store.solarAccessRun, store.weatherData.monthlyClearness, store.weatherData.monthlyTempC, store.weatherData.albedo, store.weatherData.measuredResource, store.weatherData.hourly, store.energyOptions]);
+  }, [totalModules, store.subArrays, effectiveInverters, store.latitude, store.solarAccess, store.solarAccessRun, store.weatherData.monthlyClearness, store.weatherData.monthlyTempC, store.weatherData.albedo, store.weatherData.measuredResource, store.weatherData.hourly, store.energyOptions, store.demSurface, store.obstructions]);
 
   const handlePrintDBR = () => {
     if (!yield_) return;
@@ -412,6 +419,18 @@ function DesignSummary() {
           <button className="panel-btn" style={{ gridColumn: 'span 2', background: '#0369a1', color: '#fff', border: 'none', marginBottom: 4 }}
             onClick={() => exportLayoutDxfFile(store, true)}>
             Download Drawing Set — Plan + Elevation + Section (DXF)
+          </button>
+          <button className="panel-btn" style={{ gridColumn: 'span 2', background: '#7c3aed', color: '#fff', border: 'none', marginBottom: 4 }}
+            onClick={() => runProjectDRC(store)}>
+            ✓ Run Design Rules Check (DRC)
+          </button>
+          <button className="panel-btn" style={{ gridColumn: 'span 2', background: '#065f46', color: '#fff', border: 'none', marginBottom: 4 }}
+            onClick={() => exportBimFile(store, 'ifc')}>
+            Download 3D BIM Model (IFC4)
+          </button>
+          <button className="panel-btn" style={{ gridColumn: 'span 2', background: '#0f766e', color: '#fff', border: 'none', marginBottom: 4 }}
+            onClick={() => exportBimFile(store, 'dxf3d')}>
+            Download 3D Structure Model (DXF)
           </button>
           <button className="panel-btn" style={{ gridColumn: 'span 2', background: '#4338ca', color: '#fff', border: 'none', marginBottom: 4 }}
             onClick={() => exportAllFabricationSets(store, 'pdf')}>
@@ -2319,6 +2338,103 @@ function exportBOMCsv(subArrayId: string, bom: BOMItem[]) {
 
 function csvEscape(value: string): string {
   return `"${value.replace(/"/g, '""')}"`;
+}
+
+/** Export the whole project's structure as a 3D BIM model (IFC4 or 3D DXF). */
+function exportBimFile(store: any, format: 'ifc' | 'dxf3d') {
+  try {
+    const siteLat = store.locationData?.lat ?? store.projectOrigin?.lat ?? store.latitude;
+    const siteLng = store.locationData?.lng ?? store.projectOrigin?.lng;
+    // Merge every sub-array's structure into one world-coordinate assembly.
+    const merged = { members: [] as any[], foundations: [] as any[], bom: [] };
+    let text: string;
+
+    for (const sa of store.subArrays) {
+      const spec = MODULE_DATABASE.find(m => m.id === sa.moduleSpecId);
+      if (!spec) continue;
+      const roof = store.roofs.find((r: any) => r.id === sa.roofId);
+      const baseElevationM = roof ? (roof.baseHeight || 0) + (roof.height || 3) + 0.2 : 0;
+      const assembly = generateStructure({
+        subArray: sa, moduleSpec: spec, pxPerMeter: store.pxPerMeter,
+        baseElevationM, siteLat, siteLng, roof,
+      });
+      merged.members.push(...assembly.members);
+      merged.foundations.push(...assembly.foundations);
+    }
+
+    if (merged.members.length === 0) { alert('Add panels before exporting a 3D model.'); return; }
+
+    if (format === 'ifc') {
+      text = exportStructureIfc(merged as any, {
+        projectName: store.projectConfig?.name || 'Solar PV Project',
+        siteName: store.weatherData?.windZoneReference || 'Site',
+      });
+    } else {
+      text = exportStructure3DDxf({ assembly: merged as any });
+    }
+
+    const ext = format === 'ifc' ? 'ifc' : 'dxf';
+    const mime = format === 'ifc' ? 'application/x-step' : 'application/dxf';
+    const blob = new Blob([text], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = format === 'ifc' ? 'solar-structure-BIM.ifc' : 'solar-structure-3D.dxf';
+    link.click();
+    URL.revokeObjectURL(url);
+  } catch (e: any) {
+    alert('Error generating 3D model: ' + e.message);
+    console.error(e);
+  }
+}
+
+/** Assemble a DRCInput from the live design and show the rule-check report. */
+function runProjectDRC(store: any) {
+  const sa = store.subArrays[0];
+  const spec = sa ? MODULE_DATABASE.find(m => m.id === sa.moduleSpecId) : null;
+  if (!spec) { alert('Add panels before running the Design Rules Check.'); return; }
+
+  const inv = store.inverters[0];
+  const invSpec = (inv && INVERTER_DATABASE.find(s => s.id === inv.inverterSpecId))
+    || INVERTER_DATABASE[0];
+
+  // Representative string length: longest configured string, else the
+  // inverter's max-string count.
+  const stringLens = store.inverters.flatMap((i: any) => (i.strings || []).map((s: any) => s.moduleIds?.length || 0));
+  const nString = Math.max(...stringLens, 0) || invSpec.maxString || 14;
+
+  const systemKw = store.subArrays.reduce((s: number, x: any) => {
+    const m = MODULE_DATABASE.find(mm => mm.id === x.moduleSpecId);
+    return m ? s + (x.modules.length * m.wattage) / 1000 : s;
+  }, 0);
+  const totalInvKw = store.inverters.reduce((s: number, i: any) => {
+    const sp = INVERTER_DATABASE.find(ss => ss.id === i.inverterSpecId);
+    return sp ? s + sp.capacityKw * (i.quantity || 1) : s;
+  }, 0) || invSpec.capacityKw;
+
+  // Cold-weather Voc (−10°C margin via temp coefficient) and hot-weather Vmp (+40°C).
+  const vocCold = spec.voc * (1 + Math.abs(spec.tempCoeffVoc) * 35);
+  const vmpHot = spec.vmpp * (1 - Math.abs(spec.tempCoeffVoc) * 40);
+
+  const report = runDesignRulesCheck({
+    systemVoltageDC: nString * spec.vmpp,
+    inverterMaxInputVoltageV: invSpec.maxInputVoltage,
+    inverterMpptMinV: invSpec.minMpptVoltage ?? 200,
+    inverterMpptMaxV: invSpec.maxMpptVoltage ?? invSpec.maxInputVoltage * 0.95,
+    stringVocMaxV: nString * vocCold,
+    stringVmpMinV: nString * vmpHot,
+    stringVmpMaxV: nString * spec.vmpp,
+    dcAcRatio: totalInvKw > 0 ? systemKw / totalInvKw : 1,
+    maxVoltageDropPct: 2,
+  });
+
+  const lines = report.items.map(i => `${i.severity === 'error' ? '✗' : i.severity === 'warning' ? '⚠' : 'ℹ'} [${i.category}] ${i.message}${i.recommendation ? `\n   → ${i.recommendation}` : ''}`);
+  alert(
+    `DESIGN RULES CHECK — ${report.isValid ? 'PASS' : 'FAIL'}\n`
+    + `${report.errorsCount} error(s), ${report.warningsCount} warning(s), ${report.infoCount} info\n`
+    + `String: ${nString} × ${spec.model} on ${invSpec.model}\n\n`
+    + (lines.length ? lines.join('\n') : 'All design rules satisfied.'),
+  );
 }
 
 function downloadDxf(text: string, filename: string) {

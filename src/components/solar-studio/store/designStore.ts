@@ -305,7 +305,19 @@ interface DesignStoreState {
     bifacialityFactor: number;
     /** Sky-view factor for diffuse availability in solar access (0–1, 1=open sky). */
     skyViewFactor: number;
+    /** Bypass-diode electrical mismatch model for partial shading. */
+    electricalMismatchEnabled?: boolean;
+    /** Geometric view-factor rear-irradiance model for bifacial gain. */
+    viewFactorBifacialEnabled?: boolean;
   };
+  /** Battery energy storage sizing (drives BESS BOM items when enabled). */
+  bessConfig: {
+    enabled: boolean;
+    application: 'backup' | 'peak-shaving' | 'tou-arbitrage' | 'solar-self-consumption';
+    targetPowerKw: number;
+    targetDurationHours: number;
+  };
+  setBessConfig: (c: Partial<DesignStoreState['bessConfig']>) => void;
   earthingConfig: EarthingConfig;
   lightningConfig: LightningConfig;
   mvConfig: MvConfig;
@@ -663,6 +675,14 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
     bifacialEnabled: false,
     bifacialityFactor: 0.7,
     skyViewFactor: 1,
+    electricalMismatchEnabled: false,
+    viewFactorBifacialEnabled: false,
+  },
+  bessConfig: {
+    enabled: false,
+    application: 'solar-self-consumption',
+    targetPowerKw: 10,
+    targetDurationHours: 2,
   },
   earthingConfig: {
     soilResistivityOm: 100,
@@ -1690,6 +1710,7 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
     for (const sa of get().subArrays) get().updateBOM(sa.id);
   },
   setEnergyOptions: (opts) => set(s => ({ energyOptions: { ...s.energyOptions, ...opts } })),
+  setBessConfig: (c) => set(s => ({ bessConfig: { ...s.bessConfig, ...c } })),
   updateEarthingConfig: (c) => set(s => ({ earthingConfig: { ...s.earthingConfig, ...c } })),
   updateLightningConfig: (c) => set(s => ({ lightningConfig: { ...s.lightningConfig, ...c } })),
   updateMvConfig: (c) => set(s => ({ mvConfig: { ...s.mvConfig, ...c } })),

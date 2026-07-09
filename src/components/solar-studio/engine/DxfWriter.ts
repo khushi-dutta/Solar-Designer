@@ -22,6 +22,7 @@ export interface DxfLayer {
 }
 
 interface Pt { x: number; y: number; }
+export interface Pt3 { x: number; y: number; z: number; }
 
 export class DxfWriter {
   private layers: DxfLayer[] = [];
@@ -90,6 +91,30 @@ export class DxfWriter {
   point(layer: string, pos: Pt): this {
     this.track(pos.x, pos.y);
     this.push([0, 'POINT'], [8, layer], [10, pos.x], [20, pos.y], [30, 0]);
+    return this;
+  }
+
+  /** 3D line (retains real Z). */
+  line3d(layer: string, a: Pt3, b: Pt3): this {
+    this.track(a.x, a.y); this.track(b.x, b.y);
+    this.push([0, 'LINE'], [8, layer], [10, a.x], [20, a.y], [30, a.z], [11, b.x], [21, b.y], [31, b.z]);
+    return this;
+  }
+
+  /**
+   * 3D planar face (triangle or quad). A degenerate 4th vertex is auto-filled
+   * from the 3rd so triangles render correctly (DXF 3DFACE convention).
+   */
+  face3d(layer: string, a: Pt3, b: Pt3, c: Pt3, d?: Pt3): this {
+    const d4 = d ?? c;
+    for (const p of [a, b, c, d4]) this.track(p.x, p.y);
+    this.push(
+      [0, '3DFACE'], [8, layer],
+      [10, a.x], [20, a.y], [30, a.z],
+      [11, b.x], [21, b.y], [31, b.z],
+      [12, c.x], [22, c.y], [32, c.z],
+      [13, d4.x], [23, d4.y], [33, d4.z],
+    );
     return this;
   }
 

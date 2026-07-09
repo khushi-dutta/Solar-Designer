@@ -18,6 +18,13 @@ import { calculateStringWireLength3D, calculateAcCableRoute3D } from './WireRout
 import { generateStructure, resolveMountingConfig, generateBOM } from './MountingStructureEngine';
 import { generateSLDConfiguration } from '../../../utils/sld-calculator';
 import { calculateAuxPowerSizing } from './AuxPowerUpsEngine';
+import { calculate3PhaseVoltageDrop, calculateShortCircuitFaultLevel } from './ThreePhaseElectrical';
+import { checkSelectivity } from './ProtectionCoordination';
+import { calculateArcFlashHazard } from './ArcFlashEngine';
+import { calculateRadialLoadFlow } from './LoadFlowEngine';
+import { sizeBESS } from './BESSEngine';
+import { calculateTrenchingAndConduit } from './CableRoutingEngine';
+import { calculateEnclosureThermalSizing } from './ThermalEnclosureEngine';
 
 function round(val: number, decimals: number = 1): number {
   const factor = Math.pow(10, decimals);
@@ -276,6 +283,188 @@ export function generateUnifiedProjectBOM(store: any): BOMItem[] {
           unitWeightKg: unitWt,
           totalWeightKg: round(len * unitWt),
           notes: `Sized for max voltage drop < ${acCable.voltageDrop || 1}% per IS 8130 / IEC 60228. ${isInverterTail ? 'ACDB adjacent to inverter (3m tail each).' : routeNote}.`
+        });
+      }
+    }
+
+    // ─── 5B. Electrical Analysis — SC study, coordination, arc-flash, load-flow ─
+    // Runs a short-circuit study at the ACDB, a 3-phase voltage-drop check on
+    // the measured AC run, MCB↔MCCB selectivity, a radial load-flow, and an
+    // IEEE-1584-style arc-flash hazard — turning the switchgear BOM lines into
+    // engineering-verified selections.
+    {
+      const acRouteEl = calculateAcCableRoute3D(store);
+      const runM = acRouteEl.totalM > 0 ? acRouteEl.totalM : 35;
+      const isThree = invSpecs.phase === 'Three';
+      const vll = isThree ? 400 : 230;
+      const pf = 0.95;
+      const systemCurrentA = (systemKw * 1000) / (isThree ? Math.sqrt(3) * vll * pf : vll * pf);
+
+      // Cu cable table: [size mm², ampacity A, resistance Ω/km]
+      const CABLES: Array<[number, number, number]> = [
+        [4, 32, 4.61], [6, 41, 3.08], [10, 57, 1.83], [16, 76, 1.15],
+        [25, 101, 0.727], [35, 125, 0.524], [50, 151, 0.387], [70, 192, 0.268], [95, 232, 0.193],
+      ];
+      const chosen = CABLES.find(c => c[1] >= systemCurrentA * 1.25) || CABLES[CABLES.length - 1];
+
+      const vd = calculate3PhaseVoltageDrop({
+        voltageLineToLineV: vll, currentA: systemCurrentA, lengthM: runM,
+        resistanceOhmsPerKm: chosen[2], powerFactor: pf, maxAllowableVDPct: 2,
+      });
+
+      const cableROhms = (chosen[2] * runM) / 1000;
+      const sc = calculateShortCircuitFaultLevel({
+        voltageLineToLineV: vll, sourceMva: 1.0, transformerImpedancePct: 5,
+        cableResistanceOhms: cableROhms, cableReactanceOhms: (0.08 * runM) / 1000,
+        switchgearIcuKa: 36,
+      });
+
+      const mainRatingA = parseInt(acdbRating) || 63;
+      const invCurrentA = systemCurrentA / Math.max(invCount, 1);
+      const sel = checkSelectivity({
+        downstreamDevice: {
+          id: 'inv-mcb', name: 'Inverter MCB', type: 'mccb-thermal-mag',
+          nominalCurrentA: Math.max(16, Math.ceil(invCurrentA * 1.25)),
+          magneticPickupIm: 8, breakingCapacityKa: 10,
+        },
+        upstreamDevice: {
+          id: 'main-mccb', name: 'Main MCCB', type: 'mccb-thermal-mag',
+          nominalCurrentA: mainRatingA, magneticPickupIm: 8, breakingCapacityKa: 36,
+        },
+        maxFaultCurrentA: sc.shortCircuitCurrentIscKa * 1000,
+      });
+
+      const arc = calculateArcFlashHazard({
+        equipmentId: 'ACDB / Main LV Board', systemVoltageV: vll,
+        boltedFaultCurrentKa: sc.shortCircuitCurrentIscKa, clearingTimeSec: 0.08,
+      });
+
+      // Radial load-flow: grid (slack) → ACDB → inverter tails.
+      const kwPerInv = systemKw / Math.max(invCount, 1);
+      const lf = calculateRadialLoadFlow({
+        buses: [
+          { id: 'grid', name: 'Grid POC', type: 'slack', nominalVoltageV: vll },
+          { id: 'acdb', name: 'ACDB', type: 'pq', nominalVoltageV: vll, activePowerKw: 0 },
+          ...Array.from({ length: Math.max(invCount, 1) }, (_, i) => ({
+            id: `inv${i}`, name: `Inverter ${i + 1}`, type: 'inverter-source' as const,
+            nominalVoltageV: vll, activePowerKw: kwPerInv,
+          })),
+        ],
+        branches: [
+          { id: 'main', fromBusId: 'grid', toBusId: 'acdb', resistanceOhms: cableROhms, reactanceOhms: (0.08 * runM) / 1000, ratedCurrentA: chosen[1] },
+          ...Array.from({ length: Math.max(invCount, 1) }, (_, i) => ({
+            id: `tail${i}`, fromBusId: 'acdb', toBusId: `inv${i}`,
+            resistanceOhms: (3.08 * 3) / 1000, ratedCurrentA: 41,
+          })),
+        ],
+        slackBusId: 'grid',
+      });
+      const maxLoading = lf.converged ? Math.max(...lf.branches.map(b => b.loadingPct)) : 0;
+      const totalLossKw = lf.converged ? lf.branches.reduce((s, b) => s + b.activeLossKw, 0) : 0;
+
+      items.push({
+        category: 'BOS - Protection & Switchgear',
+        description: `Arc-Flash Warning Labels — ${arc.ppeCategory} (${arc.incidentEnergyCalPerCm2} cal/cm² @ ${arc.workingDistanceMm}mm)`,
+        make: 'Standard ANSI Z535 / IS 2551 Acrylic',
+        unit: 'Nos',
+        quantity: invCount + 2,
+        unitWeightKg: 0.1,
+        totalWeightKg: round((invCount + 2) * 0.1),
+        notes: `${arc.warningLabelText.replace(/\n/g, ' ')} Boundary ${arc.arcFlashBoundaryMeters} m. ${arc.requiredPPEDescription}`,
+      });
+
+      items.push({
+        category: 'BOS - Protection & Switchgear',
+        description: 'LV Electrical Study — Short-Circuit, Coordination, Load-Flow (engineering verification)',
+        make: '—',
+        unit: 'Lot',
+        quantity: 1,
+        notes: `Isc @ ACDB ${sc.shortCircuitCurrentIscKa} kA (Icu 36 kA ${sc.isSwitchgearCompliant ? 'OK' : 'EXCEEDED'}, margin ${sc.safetyMarginPct}%). `
+          + `Main run ${chosen[0]} mm² Cu: ΔV ${vd.voltageDropPct}% (${vd.isCompliant ? '≤2% OK' : 'OVER LIMIT'}, max ${vd.maxLengthM} m). `
+          + `Selectivity MCB↔MCCB: ${sel.coordinationStatus} `
+          + `Load-flow: ${lf.converged ? `max branch loading ${round(maxLoading)}%, AC losses ${round(totalLossKw * 100) / 100} kW` : 'did not converge'}.`,
+      });
+    }
+
+    // ─── 5C. Underground Cable Trenching (ground mounts) ────────────────────────
+    // Ground-mount AC/DC runs go underground: size the conduit for the actual
+    // conductor bundle (NEC 40% fill), and quantify excavation, sand bedding
+    // and warning tape from the measured route length.
+    const hasGroundMount = store.subArrays.some((sa: any) =>
+      sa.templateType === 'ground_mount'
+      || ['fixed_tilt_single', 'fixed_tilt_double', 'sat_single_axis'].includes(sa.mountingConfig?.structureType));
+    if (hasGroundMount) {
+      const acRouteTr = calculateAcCableRoute3D(store);
+      const trenchLen = Math.max(15, acRouteTr.totalM > 0 ? acRouteTr.totalM : 35);
+      const trench = calculateTrenchingAndConduit({
+        trenchLengthM: trenchLen,
+        conductors: [
+          { name: 'AC phase Cu/XLPE', quantity: invSpecs.phase === 'Three' ? 4 : 2, outerDiameterMm: 14 },
+          { name: 'Earth continuity', quantity: 1, outerDiameterMm: 9 },
+        ],
+      });
+      for (const t of trench.bom) {
+        items.push({
+          category: 'BOS - Civil & Trenching',
+          description: t.description,
+          make: 'On-site Civil / Standard HDPE',
+          unit: t.unit,
+          quantity: t.quantity,
+          notes: `Conduit ${trench.selectedConduitTradeSize}, fill ${trench.actualConduitFillPct}% (${trench.isConduitFillCompliant ? 'NEC OK' : 'OVER-FILL'}). Trench ${trenchLen} m.`,
+        });
+      }
+    }
+
+    // ─── 5D. Inverter Enclosure Thermal Management ──────────────────────────────
+    // Sizes ventilation / HVAC for the inverter room from the actual heat
+    // rejection (losses at rated efficiency) plus solar gain on the shell.
+    if (invCount > 0 && systemKw >= 5) {
+      const thermal = calculateEnclosureThermalSizing({
+        enclosure: {
+          widthM: Math.max(1.2, 0.8 * invCount),
+          depthM: 0.6,
+          heightM: 1.4,
+        },
+        heatSources: [{
+          id: 'inverters', name: 'Grid-tie inverters',
+          powerRatingKw: systemKw,
+          efficiency: (primaryInverterSpec?.efficiency || 98) > 1
+            ? (primaryInverterSpec?.efficiency || 98) / 100
+            : (primaryInverterSpec?.efficiency || 0.98),
+        }],
+      });
+      if (thermal.recommendedCoolingMethod !== 'natural-convection') {
+        const isHvac = thermal.recommendedCoolingMethod === 'active-hvac-refrigeration';
+        items.push({
+          category: 'BOS - Protection & Switchgear',
+          description: isHvac
+            ? `Enclosure HVAC Unit — ${Math.max(0.5, Math.round(thermal.recommendedHvacCapacityKw * 10) / 10)} kW cooling`
+            : `Forced Ventilation Kit — ${Math.ceil(thermal.requiredAirflowM3PerHour)} m³/h axial fans with dust filters`,
+          make: isHvac ? 'Blue Star / Voltas Industrial' : 'Rittal / Standard Axial',
+          unit: 'Set',
+          quantity: 1,
+          unitWeightKg: isHvac ? 35 : 6,
+          totalWeightKg: isHvac ? 35 : 6,
+          notes: thermal.summaryReport,
+        });
+      }
+    }
+
+    // ─── 5E. Battery Energy Storage (BESS) ──────────────────────────────────────
+    if (store.bessConfig?.enabled && store.bessConfig.targetPowerKw > 0) {
+      const bess = sizeBESS({
+        application: store.bessConfig.application,
+        targetPowerKw: store.bessConfig.targetPowerKw,
+        targetDurationHours: store.bessConfig.targetDurationHours,
+      });
+      for (const b of bess.bom) {
+        items.push({
+          category: 'BESS - Energy Storage',
+          description: b.description,
+          make: b.unitSpec,
+          unit: b.unit,
+          quantity: b.quantity,
+          notes: `Sized: ${bess.nominalInstalledEnergyKwh} kWh nominal / ${bess.requiredUsableEnergyKwh} kWh usable, PCS ${bess.pcsPowerRatingKw} kW, RTE ${bess.roundTripEfficiencyPct}%, ~${bess.estimatedCycleLife} cycles.`,
         });
       }
     }

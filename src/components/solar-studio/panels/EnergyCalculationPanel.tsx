@@ -6,6 +6,7 @@ import { useRef, useState } from 'react';
 import { Info } from 'lucide-react';
 import { useDesignStore, MODULE_DATABASE, INVERTER_DATABASE } from '../store/designStore';
 import { aggregateSystemYield, energyOptionsToYield } from '../engine/SystemYield';
+import { computeSiteHorizonProfile } from '../engine/HorizonProfileEngine';
 import { computeExceedance } from '../engine/YieldUncertainty';
 
 export default function EnergyCalculationPanel() {
@@ -60,6 +61,11 @@ export default function EnergyCalculationPanel() {
       measuredResource: store.weatherData.measuredResource,
       hourlyWeather: store.weatherData.hourly,
       ...energyOptionsToYield(store.energyOptions),
+      // Auto horizon from the imported DEM / tall obstructions when the user
+      // hasn't set a manual uniform horizon angle.
+      ...(store.energyOptions.horizonElevationDeg === 0
+        ? { horizonProfile: computeSiteHorizonProfile(store) }
+        : {}),
     });
 
     if (y.totalKw === 0) return;
@@ -308,6 +314,45 @@ export default function EnergyCalculationPanel() {
         )}
       </div>
 
+      {/* Battery storage (BESS) */}
+      <div style={{ marginBottom: 12, borderTop: '1px solid #2a2d3a', paddingTop: 12 }}>
+        <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
+          <span style={{ color: '#94a3b8', fontSize: 12, fontWeight: 600 }}>Battery Storage (BESS)</span>
+          <input type="checkbox" checked={store.bessConfig.enabled}
+            onChange={(e) => store.setBessConfig({ enabled: e.target.checked })} />
+        </label>
+        {store.bessConfig.enabled && (
+          <div style={{ marginTop: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+              <span style={{ color: '#cbd5e1', fontSize: 12 }}>Application</span>
+              <select value={store.bessConfig.application}
+                onChange={(e) => store.setBessConfig({ application: e.target.value as any })}
+                style={{ background: '#0f0f0f', border: '1px solid #2a2d3a', borderRadius: 6, color: '#f1f5f9', fontSize: 12, padding: '3px 6px' }}>
+                <option value="solar-self-consumption">Self-consumption</option>
+                <option value="backup">Backup power</option>
+                <option value="peak-shaving">Peak shaving</option>
+                <option value="tou-arbitrage">ToU arbitrage</option>
+              </select>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+              <span style={{ color: '#cbd5e1', fontSize: 12 }}>Power (kW)</span>
+              <input type="number" min={1} step={1} value={store.bessConfig.targetPowerKw}
+                onChange={(e) => store.setBessConfig({ targetPowerKw: Math.max(1, Number(e.target.value)) })}
+                style={{ width: 70, padding: '3px 8px', background: '#0f0f0f', border: '1px solid #2a2d3a', borderRadius: 6, color: '#f1f5f9', fontSize: 12 }} />
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+              <span style={{ color: '#cbd5e1', fontSize: 12 }}>Duration (h)</span>
+              <input type="number" min={0.5} step={0.5} value={store.bessConfig.targetDurationHours}
+                onChange={(e) => store.setBessConfig({ targetDurationHours: Math.max(0.5, Number(e.target.value)) })}
+                style={{ width: 70, padding: '3px 8px', background: '#0f0f0f', border: '1px solid #2a2d3a', borderRadius: 6, color: '#f1f5f9', fontSize: 12 }} />
+            </div>
+            <div style={{ fontSize: 10, color: '#64748b' }}>
+              Battery racks, PCS, BMS and HVAC are added to the project BOM.
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Advanced model options */}
       <div style={{ marginBottom: 12, borderTop: '1px solid #2a2d3a', paddingTop: 12 }}>
         <div style={{ color: '#94a3b8', fontSize: 12, fontWeight: 600, marginBottom: 8 }}>
@@ -334,6 +379,29 @@ export default function EnergyCalculationPanel() {
             />
           </div>
         )}
+
+        {store.energyOptions.bifacialEnabled && (
+          <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, cursor: 'pointer' }}
+            title="Geometric ground view-factor rear-irradiance model (row pitch, clearance, albedo) instead of a flat gain factor.">
+            <span style={{ color: '#cbd5e1', fontSize: 12 }}>View-factor rear model</span>
+            <input
+              type="checkbox"
+              checked={!!store.energyOptions.viewFactorBifacialEnabled}
+              onChange={(e) => store.setEnergyOptions({ viewFactorBifacialEnabled: e.target.checked })}
+            />
+          </label>
+        )}
+
+        {/* Electrical mismatch under partial shading */}
+        <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, cursor: 'pointer' }}
+          title="Bypass-diode string model: a shaded module drags its string non-linearly instead of averaging out. Needs Solar Analysis to be run.">
+          <span style={{ color: '#cbd5e1', fontSize: 12 }}>Electrical shading mismatch</span>
+          <input
+            type="checkbox"
+            checked={!!store.energyOptions.electricalMismatchEnabled}
+            onChange={(e) => store.setEnergyOptions({ electricalMismatchEnabled: e.target.checked })}
+          />
+        </label>
 
         {/* Soiling */}
         <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, cursor: 'pointer' }}>

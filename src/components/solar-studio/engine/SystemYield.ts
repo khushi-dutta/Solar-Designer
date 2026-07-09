@@ -16,6 +16,8 @@ import { computeExceedance, type ExceedanceResult } from './YieldUncertainty';
 import type { DesignSubArray, ModuleSpec } from '../store/types';
 import { calculateHourlyYield } from './HourlyYield';
 import type { HourlyWeatherRecord } from './TMYImport';
+import { calculateNearShadingMismatch } from './NearShadingMismatch';
+import { calculateBifacialViewFactor, calculateLifecycleDegradation, type LifecycleDegradationResult } from './AdvancedYieldEffects';
 
 /** Advanced energy-model toggles as stored on the design (see store energyOptions). */
 export interface EnergyOptions {
@@ -23,6 +25,10 @@ export interface EnergyOptions {
   horizonElevationDeg: number;
   bifacialEnabled: boolean;
   bifacialityFactor: number;
+  /** Model partial-shading electrically (bypass-diode mismatch) instead of linearly. */
+  electricalMismatchEnabled?: boolean;
+  /** Use the geometric view-factor rear-irradiance model for bifacial gain. */
+  viewFactorBifacialEnabled?: boolean;
 }
 
 /**
@@ -30,11 +36,13 @@ export interface EnergyOptions {
  * Energy panel and the Right-panel summary perfectly in sync.
  */
 export function energyOptionsToYield(opts: EnergyOptions):
-  Pick<SystemYieldInput, 'horizonProfile' | 'monthlySoilingLossPct' | 'bifacialityOverride'> {
+  Pick<SystemYieldInput, 'horizonProfile' | 'monthlySoilingLossPct' | 'bifacialityOverride' | 'electricalMismatch' | 'viewFactorBifacial'> {
   return {
     horizonProfile: opts.horizonElevationDeg > 0 ? [opts.horizonElevationDeg] : null,
     monthlySoilingLossPct: opts.soilingEnabled ? indiaMonthlySoilingLossPct() : null,
     bifacialityOverride: opts.bifacialEnabled ? opts.bifacialityFactor : null,
+    electricalMismatch: !!opts.electricalMismatchEnabled,
+    viewFactorBifacial: !!(opts.bifacialEnabled && opts.viewFactorBifacialEnabled),
   };
 }
 
@@ -85,6 +93,17 @@ export interface SystemYieldInput {
    * false (satellite climatology).
    */
   measuredResource?: boolean;
+  /**
+   * Model partial shading electrically: per-module solar access drives a
+   * bypass-diode string model (NearShadingMismatch) so the shading factor
+   * reflects non-linear electrical mismatch rather than a linear average.
+   */
+  electricalMismatch?: boolean;
+  /**
+   * Replace the flat bifaciality gain with the geometric ground-view-factor
+   * rear-irradiance model (row pitch, clearance, albedo).
+   */
+  viewFactorBifacial?: boolean;
   /** Retained TMY rows; when present, selects the full hourly engine. */
   hourlyWeather?: HourlyWeatherRecord[] | null;
 }
@@ -115,6 +134,11 @@ export interface SystemYieldResult {
    * an imported measured/TMY dataset.
    */
   exceedance: ExceedanceResult;
+  /**
+   * Year-by-year degradation projection (LID + linear) with P50/P75/P90 per
+   * year and lifetime totals. Anchored on the year-1 annual generation.
+   */
+  lifecycle: LifecycleDegradationResult;
   model: 'hourly-8760' | 'monthly-representative';
   simulatedHours: number;
   inverterLossPct: number;
@@ -142,6 +166,38 @@ export function subArrayShadingFactor(
 }
 
 /**
+ * Electrical (bypass-diode) shading factor for a sub-array: builds a
+ * representative series string from the per-module solar-access values
+ * (3 diode groups per module) and finds the global MPP, so a partially
+ * shaded module drags the string non-linearly instead of averaging out.
+ * Falls back to the linear factor when access hasn't been run.
+ */
+export function subArrayElectricalShadingFactor(
+  sa: DesignSubArray,
+  solarAccess: Record<string, number> | undefined,
+  solarAccessRun: boolean | undefined,
+): number {
+  if (!solarAccessRun || !solarAccess) return 1;
+  const shades: number[] = [];
+  for (const mod of sa.modules) {
+    const pct = solarAccess[mod.id];
+    if (pct === undefined) continue;
+    const shade = Math.max(0, Math.min(1, 1 - pct / 100));
+    shades.push(shade, shade, shade); // 3 bypass-diode groups per module
+  }
+  if (shades.length === 0) return 1;
+  // Cap at a realistic string length (~28 modules); sample evenly beyond that.
+  const MAX = 84;
+  const sampled = shades.length <= MAX
+    ? shades
+    : Array.from({ length: MAX }, (_, i) => shades[Math.floor((i * shades.length) / MAX)]);
+  const r = calculateNearShadingMismatch({ submoduleShades: sampled });
+  return r.idealUnshadedWatts > 0
+    ? Math.max(0, Math.min(1, r.pmpWatts / r.idealUnshadedWatts))
+    : 1;
+}
+
+/**
  * Aggregate energy yield across all sub-arrays into a single system result.
  * This is the canonical calculation used by every energy-reporting surface.
  */
@@ -162,6 +218,8 @@ export function aggregateSystemYield(input: SystemYieldInput): SystemYieldResult
     bifacialityOverride,
     measuredResource,
     hourlyWeather,
+    electricalMismatch,
+    viewFactorBifacial,
   } = input;
 
   let annualKwh = 0;
@@ -185,7 +243,13 @@ export function aggregateSystemYield(input: SystemYieldInput): SystemYieldResult
     const spec = getModuleSpec(sa.moduleSpecId);
     if (!spec || sa.modules.length === 0) continue;
 
-    const shadingFactor = subArrayShadingFactor(sa, solarAccess, solarAccessRun);
+    // Electrical (bypass-diode) mismatch model refines the linear average when
+    // enabled — a shaded module drags its string, so the factor is never
+    // better than the linear one.
+    const linearShading = subArrayShadingFactor(sa, solarAccess, solarAccessRun);
+    const shadingFactor = electricalMismatch
+      ? Math.min(linearShading, subArrayElectricalShadingFactor(sa, solarAccess, solarAccessRun))
+      : linearShading;
     const saKw = (sa.modules.length * spec.wattage) / 1000;
 
     // Allocate this sub-array's share of the inverter AC limit by DC capacity.
@@ -207,8 +271,10 @@ export function aggregateSystemYield(input: SystemYieldInput): SystemYieldResult
       noct: spec.noct,
       inverterAcKw: saInverterAcKw,
       // Bifacial rear gain from the module datasheet; clearance from the mount
-      // height. Far-horizon shading and soiling are system-wide.
-      bifacialityFactor: bifacialityOverride ?? spec.bifacialityFactor,
+      // height. Far-horizon shading and soiling are system-wide. When the
+      // view-factor model is active, the internal flat-gain model is disabled
+      // and the geometric gain is applied to the result below instead.
+      bifacialityFactor: viewFactorBifacial ? undefined : (bifacialityOverride ?? spec.bifacialityFactor),
       bifacialClearanceM: sa.mountHeight || undefined,
       horizonProfile: horizonProfile ?? undefined,
       monthlySoilingLossPct: monthlySoilingLossPct ?? undefined,
@@ -222,6 +288,25 @@ export function aggregateSystemYield(input: SystemYieldInput): SystemYieldResult
           systemLosses: 0.10,
         })
       : calculateEnergyYield(common);
+
+    // Geometric view-factor bifacial gain (replaces the flat-gain model).
+    let bifacialMultiplier = 1;
+    if (viewFactorBifacial) {
+      const bf = bifacialityOverride ?? spec.bifacialityFactor ?? 0;
+      if (bf > 0) {
+        const vf = calculateBifacialViewFactor({
+          albedo: albedo ?? undefined,
+          tiltDeg: sa.tilt,
+          rowPitchM: sa.rowSpacing > 0 ? sa.rowSpacing : undefined,
+          clearanceHeightM: sa.mountHeight || undefined,
+          bifacialityFactor: bf,
+        });
+        bifacialMultiplier = 1 + vf.bifacialGainFraction;
+      }
+    }
+    r.annualKwh *= bifacialMultiplier;
+    r.lifetimeGeneration *= bifacialMultiplier;
+    for (let i = 0; i < 12; i++) r.monthlyKwh[i] *= bifacialMultiplier;
 
     annualKwh += r.annualKwh;
     totalKw += saKw;
@@ -253,6 +338,8 @@ export function aggregateSystemYield(input: SystemYieldInput): SystemYieldResult
     : 0;
 
   const exceedance = computeExceedance(annualKwh, !!measuredResource);
+  // Year-by-year LID + linear degradation with per-year P50/P75/P90.
+  const lifecycle = calculateLifecycleDegradation({ year1BaseYield: annualKwh });
 
   return {
     annualKwh,
@@ -264,6 +351,7 @@ export function aggregateSystemYield(input: SystemYieldInput): SystemYieldResult
     clippingLossPct,
     energyOffsetPct,
     exceedance,
+    lifecycle,
     model: useHourly ? 'hourly-8760' : 'monthly-representative',
     simulatedHours: useHourly ? hourlyWeather!.length : 12,
     inverterLossPct: annualKwh > 0 ? inverterLossWeighted / annualKwh : 0,
