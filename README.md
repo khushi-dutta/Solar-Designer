@@ -61,6 +61,8 @@ Built with React, TypeScript, Vite, Konva (2D), and three.js (3D). Fully respons
 - **Lifecycle degradation & exceedance** — LID + compound annual degradation over 25–30 years with **P50 / P75 / P90** lifetime yield bands (`engine/AdvancedYieldEffects.ts`, `engine/YieldUncertainty.ts`).
 - **Yield uncertainty model** — component-wise uncertainty stack (resource, model, availability…) combined into σ and arbitrary exceedance levels (`engine/YieldUncertainty.ts`).
 - **Far-horizon profile from DEM** — 360° horizon elevation profile from digital elevation models and obstacles; blocks beam irradiance in the hourly engine (`engine/HorizonProfileEngine.ts`).
+- **Single-axis tracker backtracking** — GCR-aware backtracking geometry in the transposition/yield chain to minimise row-to-row shading (`engine/EnergyYield.ts`, `engine/HourlyYield.ts`).
+- **8760 hourly CSV export** — download the full hourly yield profile for bankability review (`engine/HourlyYield.ts → export8760HourlyCsv`).
 
 ### Shading & solar access
 
@@ -77,6 +79,11 @@ Built with React, TypeScript, Vite, Konva (2D), and three.js (3D). Fully respons
 - **Wire sizing** — conductor sizing for both ampacity and voltage drop (DC 3% / AC 1% targets), 1.25×Isc factors, IEC 60269-6 gPV string fuses, SPD/isolator/MCB ratings (`engine/WireSizeCalc.ts`, `utils/sld-calculator.ts`, `panels/WireSizeCalculatorModal.tsx`).
 - **Three-phase AC analysis** — balanced three-phase voltage drop with R and X (r·cosφ + x·sinφ), NEC/IEC drop-limit compliance (`engine/ThreePhaseElectrical.ts`).
 - **Radial load flow** — backward-forward sweep solver for bus voltages, branch currents, and I²R/I²X losses across radial PV collector/distribution networks; flags ANSI C84.1 under/overvoltage (`engine/LoadFlowEngine.ts`).
+- **Earthing / grounding design (IS 3043 / IEEE 80)** — fault-current conductor sizing (IEEE 80 Eq. 37), single-electrode and grid resistance (Dwight / Laurent-Nieman), combined system resistance, tolerable vs. calculated touch/step (mesh) potentials with surface-layer derating, compliance verdicts against the 1 Ω (MV yard) / 5 Ω target, printable earthing design report and DXF sheet (`engine/EarthingDesignEngine.ts`).
+- **Lightning protection (IS/IEC 62305)** — IEC 62305-2 risk assessment (ground flash density, collection area, annual flashes, R1 risk), rolling-sphere shield sizing per LPS class, protection radius, printable risk-assessment report and DXF sheet (`engine/LightningProtectionEngine.ts`).
+- **MV/HV design** — inverter-duty transformer sizing to standard ratings (kW / cosφ with overload margin), MV full-load current, grid + transformer short-circuit fault levels, IDMT overcurrent/earth-fault relay trip times, CEA compliance flag (`engine/MvHvDesignEngine.ts`).
+- **Cable schedule & drum allocation** — numbered cable tags (DC strings → inverters → ACDB → transformer → PCC), type/voltage grade/size/cores, route lengths, laying method, 500 m drum allocation, lug and gland sizing; CSV export (`engine/CableScheduleEngine.ts`).
+- **Auxiliary power & UPS sizing** — plant auxiliary loads, aux transformer, and UPS/battery backup sizing, feeding the unified BOM (`engine/AuxPowerUpsEngine.ts`).
 - **Protection coordination** — time-current characteristic (TCC) curve generation and upstream/downstream selectivity checks (`engine/ProtectionCoordination.ts`).
 - **Arc flash analysis** — IEEE 1584 incident energy and arc-flash boundary calculations (`engine/ArcFlashEngine.ts`).
 - **Cable auto-routing & trenching** — Manhattan/Euclidean routing around exclusion zones with sag/riser/termination allowances; NEC Chapter 9 conduit fill sizing; excavation and sand-bedding volumes with a trenching BOM (`engine/CableRoutingEngine.ts`).
@@ -93,13 +100,14 @@ Built with React, TypeScript, Vite, Konva (2D), and three.js (3D). Fully respons
 - **Connection design (IS 800:2007 cl. 10)** — bolted and welded joint design, bearing/shear checks, base anchorage; drives **real hole positions on members** at joint intersections (`engine/ConnectionDesign.ts`).
 - **Mounting structure engine** — parametric MMS geometry (rafters, purlins, columns, bracing) with standard profile presets (C-channel, etc., IS-standard sections) and a structure BOM (`engine/MountingStructureEngine.ts`, `engine/StandardPresets.ts`).
 - **Tracker dynamics** — single-axis tracker natural-frequency extraction (generalized eigenvalue on FE stiffness/mass matrices) and fatigue screening (`engine/TrackerDynamics.ts`).
-- **Structural calculation report** — clause-based calc report covering IS 875 wind, IS 1893 seismic, and IS 800 member checks, printable (`engine/StructuralCalcReport.ts`).
+- **Structural calculation report** — printable calc report covering IS 875 wind, IS 1893 seismic, and IS 800 member checks, with each check labelled with its IS 800:2007 clause (e.g. buckling Cl. 7.5, bending Cl. 8.2, deflection Cl. 5.6.1, connections Cl. 10) (`engine/StructuralCalcReport.ts`).
 
 ### Geotech, terrain & civil
 
 - **Geotechnical foundation model** — layered soil profile with effective stress, pile skin-friction/end-bearing capacity, pad (spread footing) bearing capacity, and required pile embedment depth (`engine/GeotechModel.ts`).
 - **Pile schedule from terrain** — per-pile ground elevations and lengths from the DEM surface (`engine/TerrainModel.ts`).
 - **Cut/fill estimate** — grading volume estimate to mean grade, feeding the BOM (`engine/TerrainModel.ts`).
+- **Civil site & drainage design** — rational-method stormwater peak runoff and drain adequacy check, access road length/width, fencing length, and control-room foundation sizing, with a printable civil works report and DXF sheet (`engine/CivilSiteEngine.ts`).
 
 ### Fabrication drawings & CAD
 
@@ -107,7 +115,7 @@ Built with React, TypeScript, Vite, Konva (2D), and three.js (3D). Fully respons
 - **Fabrication DXF export** — the same drawing set as native DXF in mm units with revision-history title blocks (`engine/FabricationDrawingSetDxf.ts`, `engine/DxfWriter.ts`).
 - **Project-wide fabrication batch** — generates fabrication sets for every sub-array in a Web Worker so the UI stays responsive (`engine/FabricationBatch.ts`, `FabricationBatch.worker.ts`).
 - **Built-in 2D CAD editor** — open, edit, and export AutoCAD DXF: LINE/CIRCLE/POLYLINE/TEXT on layers, select/move/delete, pan/zoom, pull the live solar design in as an editable drawing, overwrite guard (`views/CADEditorView.tsx`, `engine/DxfReader.ts`, `engine/CadDxfSerialize.ts`).
-- **Layout & drawing-set DXF exports** — site layout DXF and a composed engineering drawing-set sheet (`engine/LayoutDxfExport.ts`, `engine/DrawingSetDxf.ts`).
+- **Layout & drawing-set DXF exports** — site layout DXF and a composed multi-sheet engineering drawing set opening with a **Drawing Register, General Notes & Legend sheet**, document-control (designed/checked/approved) fields, and dedicated earthing, lightning, and civil sheets (`engine/LayoutDxfExport.ts`, `engine/DrawingSetDxf.ts`).
 - **GeoJSON export** — array tables, inverter pads, trench corridors, exclusion zones as CAD/GIS layers (`engine/DeliverablesExportEngine.ts`).
 - **SVG drawing toolkit** — shared primitives for all sheet rendering (`engine/SvgDraw.ts`).
 
@@ -117,6 +125,7 @@ Built with React, TypeScript, Vite, Konva (2D), and three.js (3D). Fully respons
 - **Financial engine (India-first, fully configurable)** — CapEx → PM Surya Ghar subsidy → net metering year-1 savings → 25-year escalating cashflow → simple & discounted payback, ROI, IRR, NPV, LCOE, lifetime savings, CO₂ offset (CEA grid emission factor). Every assumption is an input, so any market works (`engine/FinancialEngine.ts`, `panels/FinancialPanel.tsx`).
 - **Proposal document** — client-facing proposal PDF (`panels/ProposalDocument.tsx`).
 - **Engineering report** — compiled engineering/executive report deliverable (`engine/DeliverablesExportEngine.ts`).
+- **Design Basis Report (DBR)** — consolidated printable DBR with site data, applicable standards list (IS/IEC/IEEE editions), load assumptions, and electrical design criteria (`engine/DeliverablesExportEngine.ts`, `panels/RightPanel.tsx`).
 
 ### Component libraries & data import
 
@@ -126,7 +135,7 @@ Built with React, TypeScript, Vite, Konva (2D), and three.js (3D). Fully respons
 
 ### Quality, DRC & productization
 
-- **Design Rules Check (DRC) inspector** — evaluates the complete plant against NEC/IEC electrical rules, MPPT voltage windows, DC/AC ratio, voltage-drop limits, and arc-flash boundaries; findings categorized Error / Warning / Info (`engine/ProductizationEngine.ts`).
+- **Design Rules Check (DRC) inspector** — evaluates the complete plant against NEC/IEC electrical rules, MPPT voltage windows, DC/AC ratio, voltage-drop limits, and arc-flash boundaries, plus **cross-discipline interface checks**: inverter AC output vs. transformer LV winding voltage, cable short-circuit withstand vs. prospective grid fault level, and spacing checks; findings categorized Error / Warning / Info (`engine/ProductizationEngine.ts`).
 - **Undo/redo & presets** (`engine/ProductizationEngine.ts`, design store).
 
 ### UI / UX
@@ -148,7 +157,8 @@ Built with React, TypeScript, Vite, Konva (2D), and three.js (3D). Fully respons
 | Fabrication / materials | IS 2102 (tolerances), IS 4759 (hot-dip galvanizing) |
 | Electrical installation | NEC (Chapter 9 conduit fill, ampacity factors), IEC 60364 |
 | Cables & conductors | IS 8130, IS 732, IS 2309, IEC 60228 |
-| Earthing (BOM level) | IS 3043, IS 2629, IS 8309 |
+| Earthing design | IS 3043, IEEE 80-2013 (conductor sizing, grid resistance, touch/step), IS 2629, IS 8309 |
+| Lightning protection | IS/IEC 62305 (risk assessment, rolling sphere), IS 2309:1989 |
 | Switchgear / enclosures | IEC 61439, IS 16242, IEC 60947 |
 | PV connectors / fuses | IEC 62852, IEC 60269-6 (gPV) |
 | Arc flash | IEEE 1584 |
@@ -240,7 +250,7 @@ docs/                    # CalculationEngine.md — traceable physics documentat
 
 ## Testing
 
-- 40+ Vitest suites covering the engines: energy yield, hourly simulation, shading geometry, structural design, connection design, frame solvers (2D/3D), seismic, geotech, tracker dynamics, protection coordination, arc flash, load flow, BESS, cable routing, DXF export, fabrication drawing sets, financials, uncertainty, and more.
+- 51 Vitest suites (370 tests) covering the engines: energy yield, hourly simulation, shading geometry, structural design, connection design, frame solvers (2D/3D), seismic, geotech, tracker dynamics, protection coordination, arc flash, load flow, earthing, lightning, MV/HV, cable schedule, civil site, aux power/UPS, BESS, cable routing, DXF export, fabrication drawing sets, financials, uncertainty, and more.
 - Property-based testing via fast-check.
 - Run with `npm test`.
 
@@ -252,42 +262,39 @@ docs/                    # CalculationEngine.md — traceable physics documentat
 
 ## Known issues & limitations
 
-Honest list of what the current implementation does *not* yet do, so downstream users don't over-trust outputs:
+Honest list of what the current implementation approximates or does *not* yet do, so downstream users don't over-trust outputs:
 
-- **No dedicated earthing design calculation.** IS 3043 appears at BOM level (electrodes, strips) but there is no earthing *calc*: soil-resistivity → grid/electrode design → earth resistance → touch/step potentials (IEEE 80). Earthing layouts must currently be engineered outside the app.
-- **No lightning protection design.** IS/IEC 62305 risk assessment, rolling-sphere air-terminal placement, and down-conductor design are not implemented.
-- **MV/HV scope is limited.** Load flow and three-phase analysis cover LV/collector level; there is no inverter-duty transformer selection workflow, MV switchgear/bay design, short-circuit study at PCC, or MV relay coordination.
+- **Earthing mesh/step potentials use fixed grid assumptions.** Grid burial depth 0.5 m, mesh spacing 6 m, 60% of fault current dissipated to earth, and the grid conductor diameter taken as the electrode diameter. These assumptions are printed on the report/DXF sheet; verify against the final grid layout.
+- **Cable schedule uses typical route lengths.** String runs (~45 m), inverter feeders, and PCC distance are representative defaults, not measured routes — reconcile with the cable-routing engine's actual lengths before procurement.
+- **MV/HV design is single-transformer.** Transformer sizing, fault levels, and IDMT relay times cover one step-up transformer to the PCC; multi-transformer plants, switchgear/bay physical design, ABT metering panels, and a drawn MV SLD are not modelled.
+- **Lightning assessment is simplified.** IEC 62305-2 risk uses a reduced parameter set (structure dimensions, flash density, LPS class); a full R1–R4 risk breakdown with loss factors is not implemented.
 - **Tracker dynamics is screening-level.** Natural frequency and fatigue checks are for screening; project-specific wind-tunnel coefficients and OEM bearing/drive S-N data are still required for tracker certification (noted in `TrackerDynamics.ts`).
 - **Connection design uses conservative placeholders.** Bearing coefficient kb = 0.5 pending final pitch/edge-distance detailing; site welds assume γ_mw = 1.5 (noted in `ConnectionDesign.ts`).
 - **Cut/fill is an estimate.** Grading volume is grade-to-mean, not an optimized grading plan.
-- **No single-axis tracker backtracking algorithm** in the yield chain — tracker shading behaviour near sunrise/sunset is approximated.
 - **NREL NSRDB coverage is US/Americas only**; other regions fall back to NASA POWER monthly climatology (coarser than a bankable TMY unless a TMY file is imported).
 - **Client-side only.** No backend: no multi-user collaboration, server-side persistence, or access control (auth/role types exist in `shared/` but are not enforced by a server).
-- **Standards editions are cited in code comments**, but calc reports do not yet print clause numbers next to every individual check.
 - **Yield model not yet formally benchmarked** against PVsyst/SAM reference cases (accuracy notes exist in `docs/CalculationEngine.md`).
+- **New-engine test depth varies.** The earthing and cable-schedule engines have value-asserting tests; the lightning, MV/HV, civil, and aux-power suites are still smoke-level and should grow reference-value assertions.
 
 ## Future scope (roadmap)
 
 Prioritized items to reach a complete professional EPC design package:
 
-1. **Earthing design engine** — IS 3043 electrode/grid design + IEEE 80 touch/step potentials, earthing calc report, and an earthing layout DXF sheet (fits the existing engine → calc-report → DXF pattern).
-2. **Lightning protection engine** — IEC 62305-2 risk assessment, rolling-sphere/protection-angle LA placement, down-conductor and earth-termination design, LPS layout drawing.
-3. **Drawing register & document control** — project-level drawing index sheet, general notes / legend / abbreviations sheets, designed/checked/approved sign-off fields, and a consistent drawing-numbering scheme across the SLD, layout, structural, and fabrication sets.
-4. **Design Basis Report (DBR) export** — consolidated site data, applicable standards, load assumptions, electrical criteria, and loss assumptions (data already exists across the engines; aggregation task).
-5. **Formal cable schedule** — numbered cable tags, from/to, type/size/cores, route length, drum allocation, termination schedule; exportable sheet.
-6. **MV/HV block for utility scale** — inverter-duty transformer sizing (losses/impedance), 11/33 kV switchgear + bay design, short-circuit contribution at PCC, MV relay coordination, ABT metering, plant-level MV SLD, CEA connectivity/grid-code checks.
-7. **Tracker backtracking** — true backtracking geometry in the hourly yield chain for single-axis trackers.
-8. **Yield validation suite** — documented benchmark against PVsyst/SAM for reference sites; 8760 hourly CSV export for bankability review.
-9. **Civil works** — internal road layout, storm-water drainage sizing, fencing/gate layout, control-room/inverter-station placement, grading optimization.
-10. **Clause-referenced calc reports** — print IS/IEC clause numbers beside each individual check in structural and electrical reports.
-11. **Cross-engine consistency checks** — extend the DRC to interface checks between disciplines (structure bolt pattern vs. module frame, transformer vs. inverter AC output, breaker vs. cable withstand).
+1. **Yield validation suite** — documented benchmark against PVsyst/SAM for 2–3 reference sites (the 8760 CSV export needed for comparison already exists).
+2. **Measured cable routes in the cable schedule** — feed `CableRoutingEngine` route lengths into `CableScheduleEngine` instead of typical defaults; add a termination schedule and trench cross-section details.
+3. **Deeper MV/HV** — multi-transformer collector layouts, MV switchgear/bay arrangement drawing, ABT metering, plant-level MV SLD sheet, CEA connectivity checks (ride-through, reactive capability).
+4. **Full IEC 62305-2 risk assessment** — complete R1–R4 loss-factor model, protection-angle method alongside rolling sphere, and LA placement on the layout plan.
+5. **Earthing grid layout on the plan** — draw the actual grid/electrode layout on the site plan and derive grid length/mesh spacing from it instead of perimeter heuristics.
+6. **Grading optimization** — replace the grade-to-mean cut/fill estimate with an optimized grading plan.
+7. **Clause references in electrical reports** — the structural report prints IS 800 clauses; extend the same treatment to the electrical/earthing reports (IS 3043, IEEE 80, IEC 60364 clauses).
+8. **Structure-vs-module interface DRC** — bolt-pattern/clamp-zone compatibility check between the mounting structure and the selected module.
 
 ## Good to have
 
 Lower-priority ideas worth capturing:
 
 - Complete PVsyst round-trip (finish `.OND` coverage, export comparison runs).
-- SCADA / communication architecture drawing; auxiliary power, UPS sizing.
+- SCADA / communication architecture drawing.
 - Module-cleaning water demand estimate; safety signage schedule in the BOM.
 - IFC/BIM export of the mounting structure.
 - Backend persistence, multi-user collaboration, and role-based access (types already scaffolded in `shared/`).
