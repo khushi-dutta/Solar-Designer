@@ -2,10 +2,10 @@
 // FabricationBatch — project-wide fabrication drawing generation
 //
 // `buildFabricationBatch` is the pure CPU-bound build (structural solve for
-// every sub-array + document composition). `generateFabricationBatch` runs it
-// in a Web Worker so the UI stays responsive (same spawn pattern as
-// ShadingEngine.runWorker); environments without Worker (unit tests, SSR)
-// fall back to the same pure function on the calling thread.
+// every sub-array + document composition). The Web Worker spawn wrapper lives
+// in FabricationBatchClient.ts — this module must stay free of
+// `new Worker(new URL(...))` because FabricationBatch.worker.ts imports it,
+// and a self-referential worker URL deadlocks Vite's worker bundling.
 // =============================================================================
 
 import { generateStructure, resolveMountingConfig } from './MountingStructureEngine';
@@ -53,33 +53,4 @@ export function buildFabricationBatch(input: FabricationBatchInput): string {
   return input.format === 'pdf'
     ? buildFabricationDrawingSetHtmlForAll(subjects, input.meta)
     : exportFabricationDrawingSetDxfForAll(subjects, input.meta);
-}
-
-let activeWorker: Worker | null = null;
-
-export function generateFabricationBatch(input: FabricationBatchInput): Promise<string> {
-  if (typeof Worker === 'undefined') {
-    return Promise.resolve(buildFabricationBatch(input));
-  }
-  return new Promise((resolve, reject) => {
-    // A new request supersedes any batch still running.
-    if (activeWorker) activeWorker.terminate();
-    const worker = new Worker(new URL('./FabricationBatch.worker.ts', import.meta.url), { type: 'module' });
-    activeWorker = worker;
-    const done = () => { if (activeWorker === worker) activeWorker = null; worker.terminate(); };
-    worker.onmessage = (e: MessageEvent<FabricationBatchOutput>) => {
-      done();
-      const msg = e.data;
-      if (msg.ok && msg.result != null) resolve(msg.result);
-      else reject(new Error(msg.error || 'Fabrication batch failed'));
-    };
-    worker.onerror = (err) => {
-      done();
-      // Worker bootstrap failures (CSP, bundling) shouldn't kill the feature —
-      // fall back to generating on the main thread.
-      try { resolve(buildFabricationBatch(input)); }
-      catch { reject(err.error instanceof Error ? err.error : new Error(err.message || 'Fabrication batch worker failed')); }
-    };
-    worker.postMessage(input);
-  });
 }

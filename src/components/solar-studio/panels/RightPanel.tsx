@@ -34,7 +34,8 @@ import { exportDrawingSetDxf } from '../engine/DrawingSetDxf';
 import { buildCalcReportHtml, openPrintableReport } from '../engine/StructuralCalcReport';
 import { buildFabricationDrawingSetHtml } from '../engine/FabricationDrawingSet';
 import { exportFabricationDrawingSetDxf } from '../engine/FabricationDrawingSetDxf';
-import { generateFabricationBatch, type FabricationBatchItem } from '../engine/FabricationBatch';
+import { generateFabricationBatch } from '../engine/FabricationBatchClient';
+import { type FabricationBatchItem } from '../engine/FabricationBatch';
 import { DEFAULT_SOIL_PROFILE } from '../engine/GeotechModel';
 
 // New calculation engines
@@ -349,7 +350,7 @@ function DesignSummary() {
       printWindow.document.write(`
         <html>
         <head>
-          <title>Design Basis Report - \${meta.projectName}</title>
+          <title>Design Basis Report - ${meta.projectName}</title>
           <style>
             body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; line-height: 1.6; color: #333; max-width: 900px; margin: 40px auto; padding: 0 20px; }
             h1 { font-size: 28px; color: #1e3a8a; border-bottom: 2px solid #1e3a8a; padding-bottom: 8px; margin-top: 0; }
@@ -372,7 +373,7 @@ function DesignSummary() {
           <div id="content"></div>
           <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
           <script>
-            document.getElementById('content').innerHTML = marked.parse(\`\${markdown.replace(/\`/g, '\\\\`').replace(/\\$/g, '\\\\$')}\`);
+            document.getElementById('content').innerHTML = marked.parse(${JSON.stringify(markdown).replace(/</g, '\\u003c')});
           </script>
         </body>
         </html>

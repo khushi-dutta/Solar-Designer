@@ -120,7 +120,9 @@ steps (`STEP_HOURS = 0.5`).
 ## 2. Transposition model (GHI → plane of array)
 
 For each sub-hourly step the global horizontal is split into beam and diffuse,
-each transposed to the tilted plane using the **isotropic (Liu–Jordan) sky model**.
+each transposed to the tilted plane using the **anisotropic Perez (1990) sky
+model** with **Martin–Ruiz (2001) incidence-angle modifiers** applied to the
+beam, sky-diffuse and ground-reflected components (`Transposition.ts`).
 
 ### 2.1 Solar zenith and angle of incidence
 
@@ -145,21 +147,36 @@ converted to the Duffie–Beckman surface azimuth γ via `γ = azimuth − 180°
 R_b = cos θ / cos θ_z          (R_b = 0 when cos θ ≤ 0, i.e. sun behind the plane)
 ```
 
-### 2.3 Plane-of-array components (isotropic sky)
+### 2.3 Plane-of-array components (Perez anisotropic sky + IAM)
 
 ```
-POA_beam      = I_beam · R_b
-POA_diffuse   = I_diffuse · (1 + cos β) / 2          (isotropic sky)
-POA_reflected = I_GHI · ρ · (1 − cos β) / 2          (ground-reflected)
+POA_beam      = I_beam · R_b · IAM_b(θ)
+POA_diffuse   = I_dif · [ (1−F₁)·(1+cos β)/2 + F₁·a/b + F₂·sin β ] · IAM_d(β)
+POA_reflected = I_GHI · ρ · (1 − cos β) / 2 · IAM_g(β)
 POA           = POA_beam + POA_diffuse + POA_reflected
 ```
 where ρ is the ground albedo (default 0.2, or monthly `ALLSKY_SRF_ALB` from NASA
-POWER) (`EnergyYield.ts → poaSubHourlySamples`). Monthly POA irradiation is
-Σ(step) POA · STEP_HOURS × days-in-month (`monthlyPoaIrradiation`).
+POWER) (`EnergyYield.ts → poaSubHourlySamples`, `Transposition.ts`). Monthly POA
+irradiation is Σ(step) POA · STEP_HOURS × days-in-month (`monthlyPoaIrradiation`).
 
-> The isotropic model omits circumsolar and horizon-brightening diffuse
-> (Hay-Davies / Perez). For fixed tilts at low–moderate angles this is a small,
-> typically conservative, difference. See §7.
+**Perez terms** (`Transposition.ts → perezDiffusePoa`): F₁ (circumsolar) and F₂
+(horizon band) come from the Perez et al. (1990) all-sites composite coefficient
+table, binned by sky clearness ε and scaled by sky brightness Δ = DHI·AM/E₀ₙ,
+with a = max(0, cos θ), b = max(cos 85°, cos θ_z). Under overcast skies
+(ε → 1, F₁ → 0) the model collapses to the isotropic dome; when the sun is down
+it falls back to isotropic explicitly.
+
+**Incidence-angle modifiers** (`Transposition.ts`, Martin & Ruiz 2001,
+ar = 0.16 glass/AR-coated c-Si default):
+
+```
+IAM_b(θ) = (1 − e^(−cos θ / ar)) / (1 − e^(−1/ar))       (beam)
+IAM_d, IAM_g : analytic hemispheric forms in tilt β        (sky / ground diffuse)
+```
+
+These model the reflection losses at grazing incidence that a bare cos θ
+projection ignores (≈ −1% annually on equator-facing fixed tilts, more for
+east/west or low-tilt arrays).
 
 ---
 
@@ -175,8 +192,8 @@ branches on the sunset hour angle:
 ωₛ > 81.4° :  H_d/H = 1.311 − 3.022·K_t + 3.427·K_t² − 1.821·K_t³
 ```
 clamped to [0, 1] (`EnergyYield.ts → erbsDiffuseFraction`). Daily diffuse =
-(H_d/H)·GHI, then distributed hourly via r_d (§1.8) and transposed isotropically
-(§2.3).
+(H_d/H)·GHI, then distributed hourly via r_d (§1.8) and transposed with the
+Perez model (§2.3).
 
 ### 3.2 Diffuse in the shading model
 
@@ -370,8 +387,9 @@ first-year LID by default — see §7).
    days. Results represent a *typical* year, not a specific calendar year.
 2. **Representative-day method.** Each month is modelled on one Klein average day
    and scaled by days-in-month, rather than 8760-hour simulation.
-3. **Isotropic sky** for diffuse transposition (Liu–Jordan). No circumsolar or
-   horizon-brightening enhancement.
+3. **Perez (1990) anisotropic sky** for diffuse transposition, including
+   circumsolar and horizon-brightening terms, with Martin–Ruiz IAM on all three
+   POA components (`Transposition.ts`).
 4. **Linear datasheet temperature model** (NOCT + γ_Pmax). No two-diode / IV-curve
    model and no wind-speed-dependent module temperature.
 5. **Solar access is geometric and beam-weighted.** Diffuse is retained via a
@@ -392,8 +410,10 @@ first-year LID by default — see §7).
 1. **No validation benchmark yet.** Outputs have not been formally compared to
    PVsyst / SAM / measured plant data; accuracy figures in §9 are engineering
    expectations, not measured error bars.
-2. **Isotropic diffuse** slightly under-predicts POA for sun-facing tilts versus
-   Perez/Hay-Davies (typically a few percent).
+2. **Perez coefficients are the all-sites composite** — site-specific fits can
+   differ by ~1 % POA; the model is also applied to synthetic (Collares-Pereira)
+   sub-hourly profiles in the representative-day path, where it is formally
+   defined for measured hourly data.
 3. **Solar access beam/diffuse split is clear-sky** (Meinel, 10 % diffuse share),
    whereas the *yield* uses NASA all-sky clearness. The access ratio is fairly
    insensitive to this, but the two irradiance bases are not perfectly
@@ -409,8 +429,9 @@ first-year LID by default — see §7).
 7. **Cable ampacity** (electrical engine, separate from this document) uses a
    single reference install-method column with temperature/grouping derates, not
    the full IS 3961 / IEC 60364-5-52 method tables.
-8. **No spectral, IAM (reflection/angle-of-incidence) or snow losses** are modelled
-   explicitly; they are subsumed into the flat system-loss term.
+8. **No snow losses** are modelled explicitly; they are subsumed into the flat
+   system-loss term. (Spectral response is modelled in the 8760 path via an
+   air-mass modifier; IAM is modelled in both paths via Martin–Ruiz — see §2.3.)
 
 ---
 
@@ -429,8 +450,8 @@ weather supplied** (NASA POWER or NSRDB), pending formal validation:
 | Bifacial gain | order-of-magnitude / first-order only |
 
 Drivers of error, in rough order: (1) resource data vs. the actual year
-(±5–10 % alone), (2) the flat system-loss assumption, (3) isotropic vs. Perez
-diffuse, (4) representative-day vs. 8760-hour integration. For **bankable**
+(±5–10 % alone), (2) the flat system-loss assumption, (3) representative-day
+vs. 8760-hour integration (import a TMY file for true hourly). For **bankable**
 accuracy, run a validation pass against PVGIS/NSRDB/PVsyst for several known sites
 and tune `systemLosses` and the clearness inputs to match.
 
@@ -457,6 +478,14 @@ beam/diffuse split behaves as specified, and the financial metrics
   radiation fraction. *Solar Energy* — monthly diffuse fraction correlation.
 - Kasten, F., & Young, A. T. (1989). Revised optical air mass tables.
   *Applied Optics* — relative air mass.
+- Perez, R., Ineichen, P., Seals, R., Michalsky, J., & Stewart, R. (1990).
+  Modeling daylight availability and irradiance components from direct and
+  global irradiance. *Solar Energy* 44(5) — anisotropic diffuse transposition
+  (all-sites composite coefficients).
+- Martin, N., & Ruiz, J. M. (2001). Calculation of the PV modules angular losses
+  under field conditions by means of an analytical model. *Solar Energy
+  Materials and Solar Cells* 70(1) — incidence-angle modifier (beam and
+  hemispheric diffuse forms).
 - Meinel, A. B., & Meinel, M. P. (1976). *Applied Solar Energy* — clear-sky beam
   transmission `0.7^(AM^0.678)`.
 - IEC 61215 / module datasheets — NOCT cell-temperature model and temperature

@@ -6,12 +6,18 @@
 //   2. GHI from H0 via a clearness index Kt (location/climate dependent)
 //   3. Diffuse/beam split via the Erbs monthly correlation
 //   4. Hourly transposition to the tilted plane-of-array (POA) using the
-//      isotropic (Liu–Jordan) sky model — so TILT and AZIMUTH both matter
-//   5. PV energy = POA × kWp × (1 − losses) × shadingFactor
+//      anisotropic Perez (1990) sky model — so TILT and AZIMUTH both matter,
+//      including circumsolar and horizon-brightening diffuse
+//   5. Martin–Ruiz incidence-angle modifier (IAM) for reflection losses at
+//      grazing sun angles on beam, sky-diffuse and ground-reflected components
+//   6. PV energy = POA × kWp × (1 − losses) × shadingFactor
 //
 // References: Duffie & Beckman, "Solar Engineering of Thermal Processes";
-// Erbs et al. (1982); Liu & Jordan (1960); Collares-Pereira & Rabl (1979).
+// Erbs et al. (1982); Perez et al. (1990); Martin & Ruiz (2001);
+// Collares-Pereira & Rabl (1979).
 // =============================================================================
+
+import { perezDiffusePoa, iamBeam, iamSkyDiffuse, iamGroundDiffuse } from './Transposition';
 
 const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
@@ -259,6 +265,9 @@ function poaSubHourlySamples(
   const tiltRad = tiltDeg * DEG;
   const surfAzRad = surfaceAzimuthDeg * DEG;
 
+  // Extraterrestrial NORMAL irradiance (W/m²) for the Perez brightness index.
+  const extraNormalWm2 = GSC * eccentricity(dayOfYear);
+
   const samples: number[] = [];
   for (let hour = 0; hour <= 24; hour += STEP_HOURS) {
     const omegaDeg = 15 * (hour - 12);              // hour angle, degrees
@@ -317,9 +326,19 @@ function poaSubHourlySamples(
       if (elevDeg <= horizonElevationAt(sunAzDeg, horizonProfile)) beamFactor = 0;
     }
 
-    const poaBeam = beamHour * rb * beamFactor;
-    const poaDiffuse = diffHour * (1 + Math.cos(tilt)) / 2;        // isotropic sky
-    const poaReflected = ghiHour * albedo * (1 - Math.cos(tilt)) / 2;
+    // Beam with Martin–Ruiz reflection (IAM) loss at grazing incidence.
+    const poaBeam = beamHour * rb * beamFactor * iamBeam(cosInc);
+
+    // Perez (1990) anisotropic sky diffuse: isotropic background + circumsolar
+    // + horizon band. DNI rate (kW/m²) = horizontal beam rate / cos(zenith).
+    const dniRate = beamHour / Math.max(0.065, cosZen);
+    const poaDiffuse = perezDiffusePoa({
+      dhi: diffHour, dni: dniRate,
+      cosZenith: cosZen, cosIncidence: cosInc,
+      tiltRad: tilt, extraNormalWm2, toWm2: 1000,
+    }) * iamSkyDiffuse(tilt);
+
+    const poaReflected = ghiHour * albedo * (1 - Math.cos(tilt)) / 2 * iamGroundDiffuse(tilt);
 
     samples.push(Math.max(0, poaBeam + poaDiffuse + poaReflected));
   }
@@ -436,79 +455,17 @@ function thermalFactorForMonth(
 ): number {
   if (ambientTempC === undefined || !Number.isFinite(ambientTempC)) return 1;
 
-  const dayOfYear = REP_DAY_OF_YEAR[monthIndex];
-  const dec = declination(dayOfYear);
-  const ws = sunsetHourAngle(latDeg, dec);
-  if (ws <= 0) return 1;
-  const wsRad = ws * DEG;
-
-  const h0 = extraterrestrialDaily(latDeg, dayOfYear);
-  const ghiDaily = kt * h0;
-  const diffFrac = erbsDiffuseFraction(kt, ws);
-  const diffuseDaily = diffFrac * ghiDaily;
-
-  const a = 0.409 + 0.5016 * Math.sin((ws - 60) * DEG);
-  const b = 0.6609 - 0.4767 * Math.sin((ws - 60) * DEG);
-
-  const latRad = latDeg * DEG;
-  const decRad = dec * DEG;
-  const tiltRad = tiltDeg * DEG;
-  const surfAzRad = surfaceAzimuthDeg * DEG;
+  // Reuse the exact POA day-shape from the irradiation model (Perez sky + IAM
+  // included) rather than re-deriving it — the thermal weighting only needs the
+  // per-step POA rate, and this keeps the two models permanently in sync.
+  const samples = poaSubHourlySamples(
+    latDeg, tiltDeg, surfaceAzimuthDeg, monthIndex, kt, albedo, undefined, isTracker, gcr,
+  );
 
   let weightedFactor = 0;  // Σ (POA energy × f)
   let totalEnergy = 0;     // Σ (POA energy)
-  const stepHours = 0.5;
 
-  for (let hour = 0; hour <= 24; hour += stepHours) {
-    const omegaDeg = 15 * (hour - 12);
-    if (Math.abs(omegaDeg) >= ws) continue;
-    const omega = omegaDeg * DEG;
-
-    const cosZen =
-      Math.sin(latRad) * Math.sin(decRad) +
-      Math.cos(latRad) * Math.cos(decRad) * Math.cos(omega);
-    if (cosZen <= 0) continue;
-
-    const denom = Math.sin(wsRad) - wsRad * Math.cos(wsRad);
-    const rt =
-      (Math.PI / 24) * (a + b * Math.cos(omega)) *
-      (Math.cos(omega) - Math.cos(wsRad)) / denom;
-    const rd = (Math.PI / 24) * (Math.cos(omega) - Math.cos(wsRad)) / denom;
-
-    const ghiHour = Math.max(0, rt * ghiDaily);
-    const diffHour = Math.max(0, rd * diffuseDaily);
-    const beamHour = Math.max(0, ghiHour - diffHour);
-
-    // Compute solar azimuth
-    const sinZen = Math.sqrt(Math.max(0, 1 - cosZen * cosZen));
-    let sunAzDeg = 180;
-    if (sinZen > 1e-6) {
-      let cosAz = (Math.sin(decRad) - Math.sin(latRad) * cosZen) / (Math.cos(latRad) * sinZen);
-      cosAz = Math.max(-1, Math.min(1, cosAz));
-      const azFromN = Math.acos(cosAz) / DEG;        // 0..180 from north
-      sunAzDeg = omega > 0 ? 360 - azFromN : azFromN;    // afternoon → western half
-    }
-
-    let tilt = tiltRad;
-    let cosInc = 0;
-    if (isTracker) {
-      const rot = calculateTrackerRotation(cosZen, sunAzDeg, gcr);
-      tilt = rot.tiltRad;
-      cosInc = rot.cosInc;
-    } else {
-      cosInc =
-        Math.sin(decRad) * Math.sin(latRad) * Math.cos(tiltRad) -
-        Math.sin(decRad) * Math.cos(latRad) * Math.sin(tiltRad) * Math.cos(surfAzRad) +
-        Math.cos(decRad) * Math.cos(latRad) * Math.cos(tiltRad) * Math.cos(omega) +
-        Math.cos(decRad) * Math.sin(latRad) * Math.sin(tiltRad) * Math.cos(surfAzRad) * Math.cos(omega) +
-        Math.cos(decRad) * Math.sin(tiltRad) * Math.sin(surfAzRad) * Math.sin(omega);
-    }
-    const rb = cosInc > 0 ? cosInc / cosZen : 0;
-
-    const poaHour =
-      beamHour * rb +
-      diffHour * (1 + Math.cos(tilt)) / 2 +
-      ghiHour * albedo * (1 - Math.cos(tilt)) / 2;
+  for (const poaHour of samples) {
     if (poaHour <= 0) continue;
 
     // poaHour is kWh/m² accrued over a 1-hour rate ⇒ instantaneous plane-of-array
@@ -517,7 +474,7 @@ function thermalFactorForMonth(
     const tCell = ambientTempC + (noct - 20) / 800 * gPoa;
     const f = Math.max(0.4, 1 + tempCoeffPmax * (tCell - 25));
 
-    const energy = poaHour * stepHours;
+    const energy = poaHour * STEP_HOURS;
     weightedFactor += energy * f;
     totalEnergy += energy;
   }

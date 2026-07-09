@@ -1,11 +1,13 @@
 // =============================================================================
 // Full hourly PV yield simulation.
-// Each imported TMY record passes through solar geometry, irradiance
-// transposition, air-mass spectral modifier, NOCT cell temperature, DC power,
+// Each imported TMY record passes through solar geometry, Perez (1990)
+// anisotropic irradiance transposition with Martin–Ruiz incidence-angle
+// modifiers, air-mass spectral modifier, NOCT cell temperature, DC power,
 // part-load inverter efficiency and AC clipping.
 // =============================================================================
 
 import { bifacialGainFraction, horizonElevationAt, calculateTrackerRotation } from './EnergyYield';
+import { perezDiffusePoa, iamBeam, iamSkyDiffuse, iamGroundDiffuse } from './Transposition';
 import type { HourlyWeatherRecord } from './TMYImport';
 import { MODULE_DATABASE, INVERTER_DATABASE } from '../store/designStore';
 
@@ -153,9 +155,15 @@ function hourlyPoa(record: HourlyWeatherRecord, input: HourlyYieldInput): { poaW
   const horizonBlocked = input.horizonProfile?.length
     ? (90 - sun.zenithDeg) < horizonElevationAt(sun.azimuthDeg, input.horizonProfile)
     : false;
-  const beam = horizonBlocked ? 0 : Math.max(0, dni) * cosIncidence;
-  const sky = Math.max(0, dhi) * (1 + Math.cos(tilt)) / 2;
-  const ground = record.ghiWm2 * (input.albedo ?? 0.2) * (1 - Math.cos(tilt)) / 2;
+  // Beam with Martin–Ruiz reflection (IAM) loss at grazing incidence.
+  const beam = horizonBlocked ? 0 : Math.max(0, dni) * cosIncidence * iamBeam(cosIncidence);
+  // Perez (1990) anisotropic sky diffuse (circumsolar + horizon brightening).
+  const sky = perezDiffusePoa({
+    dhi: Math.max(0, dhi), dni: Math.max(0, dni),
+    cosZenith: sun.cosZenith, cosIncidence, tiltRad: tilt,
+    airMass: sun.airMass, extraNormalWm2: 1361 * ecc,
+  }) * iamSkyDiffuse(tilt);
+  const ground = record.ghiWm2 * (input.albedo ?? 0.2) * (1 - Math.cos(tilt)) / 2 * iamGroundDiffuse(tilt);
   return { poaWm2: Math.max(0, beam + sky + ground), spectral: spectralModifier(sun.airMass) };
 }
 
@@ -269,9 +277,13 @@ export function export8760HourlyCsv(store: any, weather: HourlyWeatherRecord[]):
         );
       }
       
-      const beam = Math.max(0, dni) * cosIncidence;
-      const sky = Math.max(0, dhi) * (1 + Math.cos(tilt)) / 2;
-      const ground = record.ghiWm2 * albedo * (1 - Math.cos(tilt)) / 2;
+      const beam = Math.max(0, dni) * cosIncidence * iamBeam(cosIncidence);
+      const sky = perezDiffusePoa({
+        dhi: Math.max(0, dhi), dni: Math.max(0, dni),
+        cosZenith: sun.cosZenith, cosIncidence, tiltRad: tilt,
+        airMass: sun.airMass, extraNormalWm2: 1361 * ecc,
+      }) * iamSkyDiffuse(tilt);
+      const ground = record.ghiWm2 * albedo * (1 - Math.cos(tilt)) / 2 * iamGroundDiffuse(tilt);
       poaWm2 = Math.max(0, beam + sky + ground);
     }
     

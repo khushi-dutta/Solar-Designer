@@ -5,7 +5,8 @@
 // =============================================================================
 
 import { describe, it, expect } from 'vitest';
-import { generateFabricationBatch, type FabricationBatchItem } from '../FabricationBatch';
+import { generateFabricationBatch } from '../FabricationBatchClient';
+import { type FabricationBatchItem } from '../FabricationBatch';
 import type { DesignSubArray, ModuleSpec, MountingStructureType } from '../../store/types';
 
 const PX = 25;
