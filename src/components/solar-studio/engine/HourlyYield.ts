@@ -5,8 +5,9 @@
 // part-load inverter efficiency and AC clipping.
 // =============================================================================
 
-import { bifacialGainFraction, horizonElevationAt } from './EnergyYield';
+import { bifacialGainFraction, horizonElevationAt, calculateTrackerRotation } from './EnergyYield';
 import type { HourlyWeatherRecord } from './TMYImport';
+import { MODULE_DATABASE, INVERTER_DATABASE } from '../store/designStore';
 
 const DEG = Math.PI / 180;
 const DAYS_BEFORE_MONTH = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
@@ -32,6 +33,7 @@ export interface HourlyYieldInput {
   monthlySoilingLossPct?: number[];
   degradationRate?: number;
   years?: number;
+  structureType?: string;
 }
 
 export interface HourlyYieldResult {
@@ -130,12 +132,24 @@ function hourlyPoa(record: HourlyWeatherRecord, input: HourlyYieldInput): { poaW
     dhi = record.ghiWm2 * erbsHourlyDiffuseFraction(kt);
     dni = Math.max(0, (record.ghiWm2 - dhi) / Math.max(0.065, sun.cosZenith));
   }
-  const tilt = input.tiltDeg * DEG;
-  const sunZen = sun.zenithDeg * DEG;
-  const azDiff = (sun.azimuthDeg - input.azimuthDeg) * DEG;
-  const cosIncidence = Math.max(0,
-    Math.cos(sunZen) * Math.cos(tilt) + Math.sin(sunZen) * Math.sin(tilt) * Math.cos(azDiff),
-  );
+  
+  const isTracker = input.structureType === 'sat_single_axis';
+  const gcr = input.groundCoverageRatio ?? 0.5;
+  
+  let tilt = input.tiltDeg * DEG;
+  let cosIncidence = 0;
+  if (isTracker) {
+    const rot = calculateTrackerRotation(sun.cosZenith, sun.azimuthDeg, gcr);
+    tilt = rot.tiltRad;
+    cosIncidence = rot.cosInc;
+  } else {
+    const sunZen = sun.zenithDeg * DEG;
+    const azDiff = (sun.azimuthDeg - input.azimuthDeg) * DEG;
+    cosIncidence = Math.max(0,
+      Math.cos(sunZen) * Math.cos(tilt) + Math.sin(sunZen) * Math.sin(tilt) * Math.cos(azDiff),
+    );
+  }
+  
   const horizonBlocked = input.horizonProfile?.length
     ? (90 - sun.zenithDeg) < horizonElevationAt(sun.azimuthDeg, input.horizonProfile)
     : false;
@@ -197,4 +211,94 @@ export function calculateHourlyYield(input: HourlyYieldInput): HourlyYieldResult
     simulatedHours: input.weather.length,
     model: 'hourly-8760',
   };
+}
+
+export function export8760HourlyCsv(store: any, weather: HourlyWeatherRecord[]): string {
+  let csv = 'Hour,Month,Day,Hour of Day,GHI (W/m2),DNI (W/m2),DHI (W/m2),Temp (C),Wind (m/s),Cell Temp (C),POA Irradiance (W/m2),Tracker Angle (deg),DC Power (kW),AC Power (kW),Clipping Loss (kW)\n';
+  
+  const systemKw = store.subArrays.reduce((sum: number, sa: any) => {
+    const spec = MODULE_DATABASE.find(m => m.id === sa.moduleSpecId);
+    return spec ? sum + (sa.modules.length * spec.wattage) / 1000 : sum;
+  }, 0);
+  
+  const totalInverterAcKw = store.inverters?.reduce((sum: number, inv: any) => {
+    const spec = INVERTER_DATABASE.find(s => s.id === inv.inverterSpecId);
+    return spec ? sum + spec.capacityKw * (inv.quantity || 1) : sum;
+  }, 0) || null;
+  
+  const isTracker = store.subArrays[0]?.mountingConfig?.structureType === 'sat_single_axis';
+  const gcr = store.subArrays[0]?.mountingConfig?.groundCoverageRatio ?? 0.5;
+  const latitude = store.latitude;
+  const tiltDeg = store.subArrays[0]?.tilt || 25;
+  const azimuthDeg = store.subArrays[0]?.azimuth || 180;
+  const albedo = store.weatherData.albedo || 0.2;
+  const tempCoeffPmax = -0.0035;
+  const noct = 44;
+  const systemLosses = 0.10;
+  
+  weather.forEach((record, index) => {
+    const doy = record.month > 1 ? DAYS_BEFORE_MONTH[record.month - 1] + record.day : record.day;
+    const sun = solarPosition(latitude, doy, record.hour + record.minute / 60 + 0.5);
+    
+    let poaWm2 = 0;
+    let trackerAngle = 0;
+    
+    if (sun.cosZenith > 0 && record.ghiWm2 > 0) {
+      const ecc = 1 + 0.033 * Math.cos(2 * Math.PI * doy / 365);
+      const extraterrestrialHorizontal = 1361 * ecc * sun.cosZenith;
+      let dhi = record.dhiWm2;
+      let dni = record.dniWm2;
+      if (!(dhi !== undefined && dni !== undefined)) {
+        const kt = Math.max(0, Math.min(1.2, record.ghiWm2 / Math.max(1, extraterrestrialHorizontal)));
+        dhi = record.ghiWm2 * erbsHourlyDiffuseFraction(kt);
+        dni = Math.max(0, (record.ghiWm2 - dhi) / Math.max(0.065, sun.cosZenith));
+      }
+      
+      let tilt = tiltDeg * DEG;
+      let cosIncidence = 0;
+      if (isTracker) {
+        const rot = calculateTrackerRotation(sun.cosZenith, sun.azimuthDeg, gcr);
+        tilt = rot.tiltRad;
+        cosIncidence = rot.cosInc;
+        trackerAngle = rot.thetaRotDeg;
+      } else {
+        const sunZen = sun.zenithDeg * DEG;
+        const azDiff = (sun.azimuthDeg - azimuthDeg) * DEG;
+        cosIncidence = Math.max(0,
+          Math.cos(sunZen) * Math.cos(tilt) + Math.sin(sunZen) * Math.sin(tilt) * Math.cos(azDiff),
+        );
+      }
+      
+      const beam = Math.max(0, dni) * cosIncidence;
+      const sky = Math.max(0, dhi) * (1 + Math.cos(tilt)) / 2;
+      const ground = record.ghiWm2 * albedo * (1 - Math.cos(tilt)) / 2;
+      poaWm2 = Math.max(0, beam + sky + ground);
+    }
+    
+    let cellTemp = record.tempC;
+    let dcKw = 0;
+    let acKw = 0;
+    let clippingLossKw = 0;
+    
+    if (poaWm2 > 0) {
+      cellTemp = record.tempC + (noct - 20) / 800 * poaWm2;
+      const fTemp = Math.max(0.4, 1 + tempCoeffPmax * (cellTemp - 25));
+      dcKw = systemKw * (poaWm2 / 1000) * fTemp * (1 - systemLosses);
+      
+      const nominalEfficiency = 0.985;
+      const invEff = nominalEfficiency;
+      const acPotential = dcKw * invEff;
+      
+      if (totalInverterAcKw && acPotential > totalInverterAcKw) {
+        acKw = totalInverterAcKw;
+        clippingLossKw = acPotential - totalInverterAcKw;
+      } else {
+        acKw = acPotential;
+      }
+    }
+    
+    csv += `${index + 1},${record.month},${record.day},${record.hour},${record.ghiWm2},${record.dniWm2 || 0},${record.dhiWm2 || 0},${record.tempC},${record.windSpeedMs || 0},${cellTemp.toFixed(1)},${poaWm2.toFixed(1)},${trackerAngle.toFixed(1)},${dcKw.toFixed(3)},${acKw.toFixed(3)},${clippingLossKw.toFixed(3)}\n`;
+  });
+  
+  return csv;
 }

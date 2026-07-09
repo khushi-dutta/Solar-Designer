@@ -37,6 +37,17 @@ import { exportFabricationDrawingSetDxf } from '../engine/FabricationDrawingSetD
 import { generateFabricationBatch, type FabricationBatchItem } from '../engine/FabricationBatch';
 import { DEFAULT_SOIL_PROFILE } from '../engine/GeotechModel';
 
+// New calculation engines
+import { calculateEarthingDesign } from '../engine/EarthingDesignEngine';
+import { calculateLightningProtection } from '../engine/LightningProtectionEngine';
+import { calculateMvHvDesign } from '../engine/MvHvDesignEngine';
+import { calculateCivilSite } from '../engine/CivilSiteEngine';
+import { generateCableSchedule, exportCableScheduleCsv } from '../engine/CableScheduleEngine';
+import { generateDesignBasisReport } from '../engine/DeliverablesExportEngine';
+import { export8760HourlyCsv } from '../engine/HourlyYield';
+import { calculateAuxPowerSizing } from '../engine/AuxPowerUpsEngine';
+import { exportPanFile, exportOndFile } from '../engine/ComponentLibraryEngine';
+
 import SunPathPanel from './SunPathPanel';
 import EnergyCalculationPanel from './EnergyCalculationPanel';
 import FinancialPanel from './FinancialPanel';
@@ -160,6 +171,21 @@ export default function RightPanel() {
 
 // ─── Design Summary (default) ────────────────────────────────────────────────
 
+function CollapsiblePanel({ title, isOpen, onToggle, children }: { title: string; isOpen: boolean; onToggle: () => void; children: React.ReactNode }) {
+  return (
+    <div className="panel-section" style={{ padding: 0 }}>
+      <div 
+        style={{ padding: '12px 16px', borderBottom: isOpen ? '1px solid #262626' : 'none', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+        onClick={onToggle}
+      >
+        <div className="panel-section-title" style={{ margin: 0 }}>{title}</div>
+        <span style={{ fontSize: 12, color: '#94a3b8' }}>{isOpen ? '▲' : '▼'}</span>
+      </div>
+      {isOpen && <div style={{ padding: '12px 16px' }}>{children}</div>}
+    </div>
+  );
+}
+
 function DesignSummary() {
   const store = useDesignStore();
   const totalModules = store.subArrays.reduce((s, sa) => s + sa.modules.length, 0);
@@ -174,11 +200,91 @@ function DesignSummary() {
 
   const effectiveInverters = useMemo(() => getEffectiveInverters(store.inverters, store.subArrays, store.projectConfig), [store.inverters, store.subArrays, store.projectConfig]);
 
+  const [showDocControl, setShowDocControl] = useState(false);
+  const [showEarthing, setShowEarthing] = useState(false);
+  const [showLightning, setShowLightning] = useState(false);
+  const [showMv, setShowMv] = useState(false);
+  const [showCivil, setShowCivil] = useState(false);
+
+  // Dynamic calculations for site area and perimeter from canvas roofs
+  const siteAreaM2 = useMemo(() => {
+    const roofs = store.roofs || [];
+    let area = 0;
+    const px = store.pxPerMeter || 25;
+    for (const roof of roofs) {
+      if (roof.vertices && roof.vertices.length >= 3) {
+        let areaPx = 0;
+        const n = roof.vertices.length;
+        for (let i = 0; i < n; i++) {
+          const p1 = roof.vertices[i];
+          const p2 = roof.vertices[(i + 1) % n];
+          areaPx += p1.x * p2.y - p2.x * p1.y;
+        }
+        area += Math.abs(areaPx) / (2 * px * px);
+      }
+    }
+    return area > 0 ? area : 2500;
+  }, [store.roofs, store.pxPerMeter]);
+
+  const sitePerimeterM = useMemo(() => {
+    const roofs = store.roofs || [];
+    let perim = 0;
+    const px = store.pxPerMeter || 25;
+    for (const roof of roofs) {
+      if (roof.vertices && roof.vertices.length >= 3) {
+        let perimPx = 0;
+        const n = roof.vertices.length;
+        for (let i = 0; i < n; i++) {
+          const p1 = roof.vertices[i];
+          const p2 = roof.vertices[(i + 1) % n];
+          const dx = p2.x - p1.x;
+          const dy = p2.y - p1.y;
+          perimPx += Math.sqrt(dx * dx + dy * dy);
+        }
+        perim += perimPx / px;
+      }
+    }
+    return perim > 0 ? perim : 200;
+  }, [store.roofs, store.pxPerMeter]);
+
+  const rodCount = 4 + (store.inverters?.length || 1) * 2;
+
+  const earthCalc = useMemo(() => {
+    return calculateEarthingDesign(store.earthingConfig, siteAreaM2, sitePerimeterM, sitePerimeterM * 1.2, rodCount, store.mvConfig ? 1.0 : 5.0);
+  }, [store.earthingConfig, store.mvConfig, siteAreaM2, sitePerimeterM, rodCount]);
+
+  const lightningCalc = useMemo(() => {
+    return calculateLightningProtection(store.lightningConfig, Math.sqrt(siteAreaM2), Math.sqrt(siteAreaM2), 8.0);
+  }, [store.lightningConfig, siteAreaM2]);
+
+  const mvCalc = useMemo(() => {
+    return calculateMvHvDesign(store.mvConfig, totalKwp);
+  }, [store.mvConfig, totalKwp]);
+
+  const civilCalc = useMemo(() => {
+    return calculateCivilSite(store.civilConfig, siteAreaM2, sitePerimeterM, store.inverters?.length || 1);
+  }, [store.civilConfig, siteAreaM2, sitePerimeterM, store.inverters?.length]);
+
+  const auxCalc = useMemo(() => {
+    const isTracker = store.subArrays[0]?.mountingConfig?.structureType === 'sat_single_axis';
+    const trackerCount = isTracker ? store.subArrays.reduce((sum, sa) => sum + (sa.trackerRowsCount || 10), 0) : 0;
+    return calculateAuxPowerSizing({
+      systemKwp: totalKwp,
+      trackerCount,
+      autonomyHours: store.civilConfig?.upsAutonomyHours || 4.0,
+      batteryVoltage: store.civilConfig?.upsBatteryVoltage || 48.0,
+      litersPerModule: store.civilConfig?.waterLitersPerModule || 4.0,
+      cleaningCyclesPerYear: store.civilConfig?.cleaningCyclesPerYear || 24,
+      inverterCount: effectiveInverters?.length || 1,
+      gridVoltageKv: store.mvConfig?.voltageGradeKv || 11.0,
+      structureType: store.subArrays[0]?.mountingConfig?.structureType || 'fixed_tilt_double',
+      moduleCount: totalModules || 100,
+    });
+  }, [store.civilConfig, totalKwp, store.subArrays, effectiveInverters, store.mvConfig, totalModules]);
+
   const yield_ = useMemo(() => {
     if (totalModules === 0) return null;
 
-    // Aggregate via the shared engine so this summary matches the Energy
-    // Calculation panel exactly (same tilt/azimuth/shading/clearness/albedo).
     const y = aggregateSystemYield({
       subArrays: store.subArrays,
       getModuleSpec: (id) => MODULE_DATABASE.find(m => m.id === id),
@@ -206,8 +312,74 @@ function DesignSummary() {
       lifetimeGeneration: y.lifetimeGeneration,
       specificYield: y.specificYield,
       exceedance: y.exceedance,
+      performanceRatio: y.performanceRatio,
+      clippingLossPct: y.clippingLossPct,
+      totalKw: y.totalKw,
     };
   }, [totalModules, store.subArrays, effectiveInverters, store.latitude, store.solarAccess, store.solarAccessRun, store.weatherData.monthlyClearness, store.weatherData.monthlyTempC, store.weatherData.albedo, store.weatherData.measuredResource, store.weatherData.hourly, store.energyOptions]);
+
+  const handlePrintDBR = () => {
+    if (!yield_) return;
+    const meta = {
+      projectName: store.projectName || 'Solar Project',
+      location: store.locationName || 'Project Site',
+      systemKwp: totalKwp,
+      structureType: store.subArrays[0]?.mountingConfig?.structureType || 'fixed_tilt_double',
+      engineer: store.docControl?.designedBy || 'Lead Engineer',
+      date: new Date().toISOString().slice(0, 10),
+      latitude: store.latitude,
+      longitude: store.longitude,
+    };
+    const markdown = generateDesignBasisReport(
+      meta,
+      yield_,
+      store.earthingConfig,
+      earthCalc,
+      store.lightningConfig,
+      lightningCalc,
+      store.mvConfig,
+      mvCalc,
+      store.civilConfig,
+      civilCalc,
+      auxCalc
+    );
+    
+    const printWindow = window.open('', '_blank');
+    if (printWindow) {
+      printWindow.document.write(`
+        <html>
+        <head>
+          <title>Design Basis Report - \${meta.projectName}</title>
+          <style>
+            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; line-height: 1.6; color: #333; max-width: 900px; margin: 40px auto; padding: 0 20px; }
+            h1 { font-size: 28px; color: #1e3a8a; border-bottom: 2px solid #1e3a8a; padding-bottom: 8px; margin-top: 0; }
+            h2 { font-size: 20px; color: #1e3a8a; border-bottom: 1px solid #e5e7eb; padding-bottom: 4px; margin-top: 30px; }
+            h3 { font-size: 16px; color: #2563eb; margin-top: 20px; }
+            table { width: 100%; border-collapse: collapse; margin: 16px 0; }
+            th, td { border: 1px solid #cbd5e1; padding: 8px 12px; text-align: left; }
+            th { background-color: #f1f5f9; font-weight: bold; }
+            tr:nth-child(even) { background-color: #f8fafc; }
+            hr { border: 0; border-top: 1px solid #cbd5e1; margin: 30px 0; }
+            .no-print-btn { display: inline-block; background: #2563eb; color: #fff; padding: 10px 20px; text-decoration: none; border-radius: 6px; border: none; font-weight: bold; cursor: pointer; margin-bottom: 20px; }
+            @media print {
+              .no-print-btn { display: none; }
+              body { margin: 20px; }
+            }
+          </style>
+        </head>
+        <body>
+          <button class="no-print-btn" onclick="window.print()">Print / Save as PDF</button>
+          <div id="content"></div>
+          <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+          <script>
+            document.getElementById('content').innerHTML = marked.parse(\`\${markdown.replace(/\`/g, '\\\\`').replace(/\\$/g, '\\\\$')}\`);
+          </script>
+        </body>
+        </html>
+      `);
+      printWindow.document.close();
+    }
+  };
 
   return (
     <div className="studio-right-panel">
@@ -217,6 +389,20 @@ function DesignSummary() {
           <button className="panel-btn" style={{ gridColumn: 'span 2', background: '#3b82f6', color: '#fff', border: 'none', marginBottom: 4 }}
             onClick={() => exportGlobalBOMCsv(store)}>
             Download Full Project BOM (CSV)
+          </button>
+          <button className="panel-btn" style={{ gridColumn: 'span 2', background: '#5b21b6', color: '#fff', border: 'none', marginBottom: 4 }}
+            onClick={() => {
+              const records = generateCableSchedule(store);
+              const csv = exportCableScheduleCsv(records);
+              const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement('a');
+              link.href = url;
+              link.download = 'project-cable-schedule.csv';
+              link.click();
+              URL.revokeObjectURL(url);
+            }}>
+            📋 Download Cable Schedule (CSV)
           </button>
           <button className="panel-btn" style={{ gridColumn: 'span 2', background: '#0e7490', color: '#fff', border: 'none', marginBottom: 4 }}
             onClick={() => exportLayoutDxfFile(store, false)}>
@@ -233,6 +419,25 @@ function DesignSummary() {
           <button className="panel-btn" style={{ gridColumn: 'span 2', background: '#0d9488', color: '#fff', border: 'none', marginBottom: 4 }}
             onClick={() => exportAllFabricationSets(store, 'cad')}>
             ✏️ Fabrication Set — All Arrays → CAD Editor (DXF)
+          </button>
+          <button className="panel-btn" style={{ gridColumn: 'span 2', background: '#d97706', color: '#fff', border: 'none', marginBottom: 4 }}
+            disabled={!yield_}
+            onClick={handlePrintDBR}>
+            📄 Print Design Basis Report (DBR)
+          </button>
+          <button className="panel-btn" style={{ gridColumn: 'span 2', background: '#059669', color: '#fff', border: 'none', marginBottom: 4 }}
+            disabled={!store.weatherData.hourly || store.weatherData.hourly.length < 4000}
+            onClick={() => {
+              const csv = export8760HourlyCsv(store, store.weatherData.hourly || []);
+              const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement('a');
+              link.href = url;
+              link.download = 'project-8760-hourly-yield.csv';
+              link.click();
+              URL.revokeObjectURL(url);
+            }}>
+            📊 Download 8760 Hourly Yield (CSV)
           </button>
           <div className="stat-card">
             <div className="stat-value" style={{ color: '#f8fafc' }}>{totalModules}</div>
@@ -347,6 +552,145 @@ function DesignSummary() {
         </div>
         <FinancialPanel />
       </div>
+
+      {/* Document Control */}
+      <CollapsiblePanel title="Document Control" isOpen={showDocControl} onToggle={() => setShowDocControl(!showDocControl)}>
+        <div className="panel-field-row">
+          <span className="panel-label">Designed By</span>
+          <input className="panel-input-sm" style={{ width: 120, background: '#0a0a0a' }} value={store.docControl.designedBy} onChange={e => store.updateDocControl({ designedBy: e.target.value })} />
+        </div>
+        <div className="panel-field-row">
+          <span className="panel-label">Checked By</span>
+          <input className="panel-input-sm" style={{ width: 120, background: '#0a0a0a' }} value={store.docControl.checkedBy} onChange={e => store.updateDocControl({ checkedBy: e.target.value })} />
+        </div>
+        <div className="panel-field-row">
+          <span className="panel-label">Approved By</span>
+          <input className="panel-input-sm" style={{ width: 120, background: '#0a0a0a' }} value={store.docControl.approvedBy} onChange={e => store.updateDocControl({ approvedBy: e.target.value })} />
+        </div>
+        <div className="panel-field-row">
+          <span className="panel-label">Project No</span>
+          <input className="panel-input-sm" style={{ width: 120, background: '#0a0a0a' }} value={store.docControl.projectNumber} onChange={e => store.updateDocControl({ projectNumber: e.target.value })} />
+        </div>
+        <div className="panel-field-row">
+          <span className="panel-label">DWG Prefix</span>
+          <input className="panel-input-sm" style={{ width: 120, background: '#0a0a0a' }} value={store.docControl.drawingPrefix} onChange={e => store.updateDocControl({ drawingPrefix: e.target.value })} />
+        </div>
+        <div className="panel-field-row">
+          <span className="panel-label">Start Sheet No</span>
+          <input type="number" className="panel-input-sm" style={{ width: 60, background: '#0a0a0a' }} value={store.docControl.startDrawingNo} onChange={e => store.updateDocControl({ startDrawingNo: Number(e.target.value) })} />
+        </div>
+      </CollapsiblePanel>
+
+      {/* Earthing Grounding Design */}
+      <CollapsiblePanel title="Earthing Design (IS 3043)" isOpen={showEarthing} onToggle={() => setShowEarthing(!showEarthing)}>
+        <div style={{ background: '#0a0a0a', padding: 8, borderRadius: 4, marginBottom: 8, fontSize: 11 }}>
+          <div>Resistance: <strong style={{ color: earthCalc.isResistanceCompliant ? '#10b981' : '#f59e0b' }}>{earthCalc.totalSystemResistanceOhms} &Omega;</strong></div>
+          <div>Touch Safety: <strong style={{ color: earthCalc.isTouchSafe ? '#10b981' : '#ef4444' }}>{earthCalc.isTouchSafe ? 'SAFE' : 'UNSAFE'}</strong></div>
+          <div>Step Safety: <strong style={{ color: earthCalc.isStepSafe ? '#10b981' : '#ef4444' }}>{earthCalc.isStepSafe ? 'SAFE' : 'UNSAFE'}</strong></div>
+        </div>
+        <NumberField label="Soil Resistivity (&Omega;&middot;m)" value={store.earthingConfig.soilResistivityOm} onChange={v => store.updateEarthingConfig({ soilResistivityOm: v })} />
+        <NumberField label="Fault Current (kA)" value={store.earthingConfig.faultCurrentKa} onChange={v => store.updateEarthingConfig({ faultCurrentKa: v })} />
+        <NumberField label="Fault Duration (s)" value={store.earthingConfig.faultDurationS} onChange={v => store.updateEarthingConfig({ faultDurationS: v })} />
+        <div className="panel-field-row">
+          <span className="panel-label">Conductor Type</span>
+          <select className="panel-input-sm" style={{ width: 100, background: '#0a0a0a' }} value={store.earthingConfig.electrodeType} onChange={e => store.updateEarthingConfig({ electrodeType: e.target.value as any })}>
+            <option value="gi">GI Steel</option>
+            <option value="copper">Copper</option>
+          </select>
+        </div>
+        <div className="panel-field-row">
+          <span className="panel-label">Surface Layer</span>
+          <select className="panel-input-sm" style={{ width: 100, background: '#0a0a0a' }} value={store.earthingConfig.surfaceLayerType} onChange={e => store.updateEarthingConfig({ surfaceLayerType: e.target.value as any })}>
+            <option value="none">None</option>
+            <option value="gravel">Gravel (2.5k &Omega;m)</option>
+            <option value="concrete">Concrete (10k &Omega;m)</option>
+          </select>
+        </div>
+        <button className="panel-btn" style={{ marginTop: 8, background: '#1e3a8a', color: '#fff', border: 'none' }} onClick={() => openPrintableReport(buildEarthingReportHtml(store, earthCalc))}>
+          Print Earthing Report
+        </button>
+      </CollapsiblePanel>
+
+      {/* Lightning Protection */}
+      <CollapsiblePanel title="Lightning Protection (IS/IEC 62305)" isOpen={showLightning} onToggle={() => setShowLightning(!showLightning)}>
+        <div style={{ background: '#0a0a0a', padding: 8, borderRadius: 4, marginBottom: 8, fontSize: 11 }}>
+          <div>Risk R1: <strong>{lightningCalc.calculatedRiskR1.toExponential(2)}</strong></div>
+          <div>LPS Required: <strong style={{ color: lightningCalc.isLpsRequired ? '#ef4444' : '#10b981' }}>{lightningCalc.isLpsRequired ? 'YES' : 'NO'}</strong></div>
+          <div>Prot. Radius (panel): <strong>{lightningCalc.protectionRadiusAtHeightM} m</strong></div>
+        </div>
+        <NumberField label="Thunderstorm Days/Yr" value={store.lightningConfig.thunderstormDaysPerYear} onChange={v => store.updateLightningConfig({ thunderstormDaysPerYear: v })} />
+        <div className="panel-field-row">
+          <span className="panel-label">LPS Class</span>
+          <select className="panel-input-sm" style={{ width: 80, background: '#0a0a0a' }} value={store.lightningConfig.lpsClass} onChange={e => store.updateLightningConfig({ lpsClass: e.target.value as any })}>
+            <option value="I">Class I</option>
+            <option value="II">Class II</option>
+            <option value="III">Class III</option>
+            <option value="IV">Class IV</option>
+          </select>
+        </div>
+        <NumberField label="Mast Height (m)" value={store.lightningConfig.mastHeightM} onChange={v => store.updateLightningConfig({ mastHeightM: v })} />
+        <button className="panel-btn" style={{ marginTop: 8, background: '#0d9488', color: '#fff', border: 'none' }} onClick={() => openPrintableReport(buildLightningReportHtml(store, lightningCalc))}>
+          Print Lightning Report
+        </button>
+      </CollapsiblePanel>
+
+      {/* MV/HV utility scale */}
+      <CollapsiblePanel title="MV/HV Design & Grid Code" isOpen={showMv} onToggle={() => setShowMv(!showMv)}>
+        <div style={{ background: '#0a0a0a', padding: 8, borderRadius: 4, marginBottom: 8, fontSize: 11 }}>
+          <div>Transformer: <strong>{mvCalc.selectedTransformerKva} kVA</strong></div>
+          <div>SC Fault current: <strong>{mvCalc.totalShortCircuitFaultCurrentKa} kA</strong></div>
+          <div>OC Trip time: <strong>{mvCalc.relayTripTimeOcS} s</strong></div>
+          <div>CEA Compliance: <strong style={{ color: mvCalc.isCeaCompliant ? '#10b981' : '#f59e0b' }}>{mvCalc.isCeaCompliant ? 'COMPLIANT' : 'REVIEW'}</strong></div>
+        </div>
+        <div className="panel-field-row">
+          <span className="panel-label">Voltage Grade</span>
+          <select className="panel-input-sm" style={{ width: 80, background: '#0a0a0a' }} value={store.mvConfig.voltageGradeKv} onChange={e => store.updateMvConfig({ voltageGradeKv: Number(e.target.value) as any })}>
+            <option value="11">11 kV</option>
+            <option value="33">33 kV</option>
+          </select>
+        </div>
+        <NumberField label="Grid Fault Level (MVA)" value={store.mvConfig.gridFaultLevelMva} onChange={v => store.updateMvConfig({ gridFaultLevelMva: v })} />
+        <NumberField label="Tx Overload Margin (%)" value={store.mvConfig.transformerOverloadMarginPct} onChange={v => store.updateMvConfig({ transformerOverloadMarginPct: v })} />
+        <NumberField label="Transformer Z (%)" value={store.mvConfig.transformerZPct} onChange={v => store.updateMvConfig({ transformerZPct: v })} />
+        <NumberField label="Relay TMS (Overcurrent)" value={store.mvConfig.relayTmsOc} step={0.01} onChange={v => store.updateMvConfig({ relayTmsOc: v })} />
+        <NumberField label="Relay TMS (Earth Fault)" value={store.mvConfig.relayTmsEf} step={0.01} onChange={v => store.updateMvConfig({ relayTmsEf: v })} />
+        <button className="panel-btn" style={{ marginTop: 8, background: '#4338ca', color: '#fff', border: 'none' }} onClick={() => openPrintableReport(buildMvHvReportHtml(store, mvCalc))}>
+          Print MV/HV Substation Report
+        </button>
+      </CollapsiblePanel>
+
+      {/* Civil site works */}
+      <CollapsiblePanel title="Civil Site & drainage" isOpen={showCivil} onToggle={() => setShowCivil(!showCivil)}>
+        <div style={{ background: '#0a0a0a', padding: 8, borderRadius: 4, marginBottom: 8, fontSize: 11 }}>
+          <div>Rain Runoff: <strong>{civilCalc.peakRunoffFlowM3s} m³/s</strong></div>
+          <div>Drain: <strong>{civilCalc.recommendedDrainWidthMm}x{civilCalc.recommendedDrainDepthMm} mm</strong></div>
+          <div>Fence length: <strong>{civilCalc.calculatedFenceLengthM} m</strong></div>
+          <div>Road length: <strong>{civilCalc.calculatedRoadLengthM} m</strong></div>
+          <div style={{ borderTop: '1px solid #222', marginTop: 4, paddingTop: 4 }}>SCADA UPS Load: <strong>{auxCalc.upsContinuousLoadW} W</strong></div>
+          <div>UPS Battery Capacity: <strong>{auxCalc.upsBatteryAh} Ah</strong></div>
+          <div>Aux Transformer: <strong>{auxCalc.auxTransformerKva} kVA</strong></div>
+          <div>Wash water demand: <strong>{auxCalc.waterPerWashL} L</strong></div>
+          <div>Water Storage Tank: <strong>{auxCalc.waterTankL} L</strong></div>
+        </div>
+        <NumberField label="Rain Intensity (mm/hr)" value={store.civilConfig.rainfallIntensityMmHr} onChange={v => store.updateCivilConfig({ rainfallIntensityMmHr: v })} />
+        <NumberField label="Access Road Width (m)" value={store.civilConfig.roadWidthM} onChange={v => store.updateCivilConfig({ roadWidthM: v })} />
+        <NumberField label="Fence Height (m)" value={store.civilConfig.fenceHeightM} onChange={v => store.updateCivilConfig({ fenceHeightM: v })} />
+        <NumberField label="Control Room Length (m)" value={store.civilConfig.controlRoomLength} onChange={v => store.updateCivilConfig({ controlRoomLength: v })} />
+        <NumberField label="Control Room Width (m)" value={store.civilConfig.controlRoomWidth} onChange={v => store.updateCivilConfig({ controlRoomWidth: v })} />
+        <NumberField label="Control Room X offset (m)" value={store.civilConfig.controlRoomX} onChange={v => store.updateCivilConfig({ controlRoomX: v })} />
+        <NumberField label="Control Room Y offset (m)" value={store.civilConfig.controlRoomY} onChange={v => store.updateCivilConfig({ controlRoomY: v })} />
+        
+        <div style={{ borderTop: '1px solid #333', marginTop: 8, paddingTop: 8 }}>
+          <NumberField label="UPS Autonomy Time (hr)" value={store.civilConfig.upsAutonomyHours ?? 4.0} step={0.5} onChange={v => store.updateCivilConfig({ upsAutonomyHours: v })} />
+          <NumberField label="UPS Battery Voltage (V)" value={store.civilConfig.upsBatteryVoltage ?? 48} onChange={v => store.updateCivilConfig({ upsBatteryVoltage: v })} />
+          <NumberField label="Water Wash Usage (L/mod)" value={store.civilConfig.waterLitersPerModule ?? 4.0} step={0.5} onChange={v => store.updateCivilConfig({ waterLitersPerModule: v })} />
+          <NumberField label="Cleaning Cycles/Year" value={store.civilConfig.cleaningCyclesPerYear ?? 24} onChange={v => store.updateCivilConfig({ cleaningCyclesPerYear: v })} />
+        </div>
+
+        <button className="panel-btn" style={{ marginTop: 8, background: '#0d9488', color: '#fff', border: 'none' }} onClick={() => openPrintableReport(buildCivilReportHtml(store, civilCalc))}>
+          Print Drainage & Civil Report
+        </button>
+      </CollapsiblePanel>
 
       {store.diagnosticPoint && <DiagnosticSummary pt={store.diagnosticPoint} />}
     </div>
@@ -1128,6 +1472,38 @@ function SubArrayPanel({ subArray }: { subArray: DesignSubArray }) {
                 )}
               </div>
             )}
+            <button className="panel-btn" style={{ background: '#374151', color: '#fff', border: 'none', width: '100%', marginBottom: 12 }}
+              onClick={() => {
+                const pmod = {
+                  id: spec.id,
+                  manufacturer: spec.brand || 'Generic',
+                  model: spec.model || 'Module',
+                  technology: (spec.technology || 'mono-Si') as any,
+                  cellsCount: spec.cells || 72,
+                  pmpStcW: spec.wattage,
+                  vocStcV: spec.voc || 48.5,
+                  iscStcA: spec.isc || 13.2,
+                  vmpStcV: spec.vmp || 40.2,
+                  impStcA: spec.impp || 12.4,
+                  tempCoeffPmpPctPerC: spec.tempCoeffPmax || -0.35,
+                  tempCoeffVocPctPerC: spec.tempCoeffVoc || -0.28,
+                  tempCoeffIscPctPerC: spec.tempCoeffIsc || 0.048,
+                  lengthMm: spec.lengthMm || 2094,
+                  widthMm: spec.widthMm || 1038,
+                  weightKg: spec.weightKg || 24.5,
+                  bifacialityFactor: spec.bifacialityFactor || 0.70,
+                };
+                const fileText = exportPanFile(pmod);
+                const blob = new Blob([fileText], { type: 'text/plain;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = `${spec.model.replace(/\s+/g, '_')}.PAN`;
+                link.click();
+                URL.revokeObjectURL(url);
+              }}>
+              📥 Download PVsyst .PAN File
+            </button>
           </>
         )}
       </div>
@@ -2134,6 +2510,38 @@ function InverterPanel({ inverter }: { inverter: DesignInverter }) {
               style={{ color: '#3b82f6', textDecoration: 'none', fontSize: 11 }}>Datasheet</a>
           </div>
         )}
+        {invSpec && (
+          <button className="panel-btn" style={{ background: '#374151', color: '#fff', border: 'none', width: '100%', marginTop: 8 }}
+            onClick={() => {
+              const pinv = {
+                id: invSpec.id,
+                manufacturer: invSpec.brand || 'Generic',
+                model: invSpec.model || 'Inverter',
+                nominalAcPowerKw: invSpec.capacityKw,
+                maxAcPowerKw: invSpec.capacityKw * 1.1,
+                maxAcCurrentA: invSpec.maxAcCurrentA || Math.round((invSpec.capacityKw * 1000) / (Math.sqrt(3) * 400) * 1.1),
+                maxDcPowerKw: invSpec.capacityKw * 1.3,
+                maxDcVoltageV: invSpec.maxInputVoltage || 1000,
+                mpptMinVoltageV: invSpec.mpptRangeMin || 200,
+                mpptMaxVoltageV: invSpec.mpptRangeMax || 850,
+                mptTrackersCount: invSpec.mpptCount || 4,
+                maxInputCurrentPerMpptA: invSpec.maxInputCurrent || 30,
+                nominalEfficiencyPct: invSpec.efficiency || 98.5,
+                euroEfficiencyPct: invSpec.efficiency - 0.4,
+                cecEfficiencyPct: invSpec.efficiency - 0.3,
+              };
+              const fileText = exportOndFile(pinv);
+              const blob = new Blob([fileText], { type: 'text/plain;charset=utf-8;' });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement('a');
+              link.href = url;
+              link.download = `${invSpec.model.replace(/\s+/g, '_')}.OND`;
+              link.click();
+              URL.revokeObjectURL(url);
+            }}>
+            📥 Download PVsyst .OND File
+          </button>
+        )}
 
         <div className="panel-field-row" style={{ marginTop: 12 }}>
           <span className="panel-label">Elevation (m)</span>
@@ -2314,3 +2722,238 @@ function TextBlockPanel({ tb }: { tb: any }) {
     </div>
   );
 }
+
+// ─── HTML Report Builders ──────────────────────────────────────────────────
+
+function buildEarthingReportHtml(store: any, calc: any): string {
+  return `
+    <html>
+    <head>
+      <title>Earthing Design Calculation Report</title>
+      <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 40px; color: #333; line-height: 1.6; background-color: #fcfcfc; }
+        h1, h2 { color: #1e3a8a; border-bottom: 2px solid #1e3a8a; padding-bottom: 8px; }
+        table { width: 100%; border-collapse: collapse; margin: 20px 0; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+        th, td { border: 1px solid #ddd; padding: 12px; text-align: left; }
+        th { background-color: #f3f4f6; font-weight: 600; }
+        .summary-card { background-color: #eff6ff; border-left: 6px solid #3b82f6; padding: 15px; margin: 20px 0; border-radius: 4px; }
+        .formula { font-family: 'Courier New', Courier, monospace; background: #f8fafc; padding: 12px; border-radius: 4px; border: 1px solid #e2e8f0; font-weight: bold; }
+        ul { padding-left: 20px; }
+        li { margin-bottom: 8px; }
+      </style>
+    </head>
+    <body>
+      <h1>Earthing System Design Report (IS 3043 / IEEE 80)</h1>
+      <p><strong>Project Name:</strong> ${store.projectName || (store.projectConfig as any)?.name || 'Solar PV Installation'}</p>
+      <p><strong>Date:</strong> ${new Date().toISOString().slice(0, 10)}</p>
+      
+      <div class="summary-card">
+        <h3>Calculated Results Summary</h3>
+        <p><strong>System Earth Resistance:</strong> ${calc.totalSystemResistanceOhms} &Omega; (${calc.isResistanceCompliant ? 'COMPLIANT' : 'NON-COMPLIANT'})</p>
+        <p><strong>Sized Ground Conductor:</strong> ${calc.selectedConductorLabel} (Minimum Required: ${calc.conductorMinAreaMm2} mm²)</p>
+        <p><strong>Safety Check:</strong> Touch Voltage: ${calc.calculatedMeshVoltageV}V (Tolerable: ${calc.tolerableTouchVoltageV}V) - <strong>${calc.isTouchSafe ? 'SAFE' : 'WARNING: UNSAFE'}</strong></p>
+        <p><strong>Safety Check:</strong> Step Voltage: ${calc.calculatedStepVoltageV}V (Tolerable: ${calc.tolerableStepVoltageV}V) - <strong>${calc.isStepSafe ? 'SAFE' : 'WARNING: UNSAFE'}</strong></p>
+      </div>
+
+      <h2>1. Input Parameters</h2>
+      <table>
+        <tr><th>Parameter</th><th>Value</th></tr>
+        <tr><td>Soil Resistivity (&rho;)</td><td>${store.earthingConfig?.soilResistivityOm} &Omega;&middot;m</td></tr>
+        <tr><td>Design Fault Current (I_f)</td><td>${store.earthingConfig?.faultCurrentKa} kA</td></tr>
+        <tr><td>Fault Clearing Time (t)</td><td>${store.earthingConfig?.faultDurationS} s</td></tr>
+        <tr><td>Electrode Conductor Material</td><td>${store.earthingConfig?.electrodeType?.toUpperCase()}</td></tr>
+        <tr><td>Vertical Electrode Length</td><td>${store.earthingConfig?.electrodeLengthM} m</td></tr>
+        <tr><td>Vertical Electrode Diameter</td><td>${store.earthingConfig?.electrodeDiameterMm} mm</td></tr>
+        <tr><td>Surface Layer Type</td><td>${store.earthingConfig?.surfaceLayerType?.toUpperCase()}</td></tr>
+        <tr><td>Surface Layer Resistivity</td><td>${store.earthingConfig?.surfaceLayerResistivityOm} &Omega;&middot;m</td></tr>
+      </table>
+
+      <h2>2. Design Calculations</h2>
+      <h3>2.1 Conductor Sizing</h3>
+      <p>The ground conductor cross-section area is sized per IEEE 80 Clause 11.3 using the thermal capacity equation:</p>
+      <div class="formula">
+        A = I_f / &radic;[ (TCAP * 10^4) / (t * &alpha;_r * &rho;_r) * ln((K_0 + T_m)/(K_0 + T_a)) ]
+      </div>
+      <br/>
+      <p>Calculated Minimum Conductor Area: <strong>${calc.conductorMinAreaMm2} mm²</strong></p>
+
+      <h3>2.2 System Resistance</h3>
+      <p>Single Vertical Electrode Resistance (IS 3043): <strong>${calc.singleElectrodeResistanceOhms} &Omega;</strong></p>
+      <p>Earth Grid-only Resistance: <strong>${calc.gridOnlyResistanceOhms} &Omega;</strong></p>
+      <p>Combined Ground Grid + Electrodes System Resistance: <strong>${calc.totalSystemResistanceOhms} &Omega;</strong> (Target: &le; 1.0 &Omega; for switchyards, &le; 5.0 &Omega; for standard yards)</p>
+
+      <h3>2.3 Safety Assessment (Touch & Step Voltages)</h3>
+      <p>The tolerable voltages are computed for a 50 kg body weight with surface layer derating factor C_s:</p>
+      <p>Tolerable Touch Voltage: <strong>${calc.tolerableTouchVoltageV} V</strong> vs Calculated Actual Mesh Voltage: <strong>${calc.calculatedMeshVoltageV} V</strong></p>
+      <p>Tolerable Step Voltage: <strong>${calc.tolerableStepVoltageV} V</strong> vs Calculated Actual Step Voltage: <strong>${calc.calculatedStepVoltageV} V</strong></p>
+
+      <h2>3. Compliance Comments</h2>
+      <ul>
+        ${calc.complianceNotes.map((note: string) => `<li>${note}</li>`).join('')}
+      </ul>
+    </body>
+    </html>
+  `;
+}
+
+function buildLightningReportHtml(store: any, calc: any): string {
+  return `
+    <html>
+    <head>
+      <title>Lightning Protection Risk Assessment Report</title>
+      <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 40px; color: #333; line-height: 1.6; background-color: #fcfcfc; }
+        h1, h2 { color: #0d9488; border-bottom: 2px solid #0d9488; padding-bottom: 8px; }
+        table { width: 100%; border-collapse: collapse; margin: 20px 0; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+        th, td { border: 1px solid #ddd; padding: 12px; text-align: left; }
+        th { background-color: #f3f4f6; font-weight: 600; }
+        .summary-card { background-color: #f0fdfa; border-left: 6px solid #0d9488; padding: 15px; margin: 20px 0; border-radius: 4px; }
+        ul { padding-left: 20px; }
+        li { margin-bottom: 8px; }
+      </style>
+    </head>
+    <body>
+      <h1>Lightning Risk Assessment Report (IS/IEC 62305)</h1>
+      <p><strong>Project Name:</strong> ${store.projectName || (store.projectConfig as any)?.name || 'Solar PV Installation'}</p>
+      <p><strong>Date:</strong> ${new Date().toISOString().slice(0, 10)}</p>
+      
+      <div class="summary-card">
+        <h3>Calculated Risk Summary</h3>
+        <p><strong>Calculated Life Risk (R1):</strong> ${calc.calculatedRiskR1.toExponential(3)} (Tolerable Limit: ${calc.tolerableRiskR1.toExponential(1)})</p>
+        <p><strong>LPS Sizing Requirement:</strong> ${calc.isLpsRequired ? 'REQUIRED' : 'OPTIONAL (R1 is below limit)'}</p>
+        <p><strong>LPS Design Class:</strong> Class ${store.lightningConfig?.lpsClass || 'III'}</p>
+        <p><strong>Protection Radius per Mast:</strong> ${calc.protectionRadiusAtGroundM} m at ground, ${calc.protectionRadiusAtHeightM} m at module height</p>
+      </div>
+
+      <h2>1. Input Parameters</h2>
+      <table>
+        <tr><th>Parameter</th><th>Value</th></tr>
+        <tr><td>Thunderstorm Days/Year</td><td>${store.lightningConfig?.thunderstormDaysPerYear} days</td></tr>
+        <tr><td>Class of LPS Protection</td><td>Class ${store.lightningConfig?.lpsClass}</td></tr>
+        <tr><td>Air Terminal Mast Height</td><td>${store.lightningConfig?.mastHeightM} m</td></tr>
+      </table>
+
+      <h2>2. Risk Analysis (IEC 62305-2)</h2>
+      <p>Ground flash density (Ng): <strong>${calc.groundFlashDensityNg} flashes/km²/year</strong></p>
+      <p>Equivalent collection area (Ad): <strong>${calc.collectionAreaAdM2} m²</strong></p>
+      <p>Annual structure strikes (Nd): <strong>${calc.annualFlashesNd} strikes/year</strong></p>
+      
+      <h2>3. Shield Sizing (Rolling Sphere Method)</h2>
+      <p>For Class ${store.lightningConfig?.lpsClass} protection, the rolling sphere radius is <strong>${calc.rollingSphereRadiusM} m</strong>.</p>
+      <p>Calculated protection radius at ground level: <strong>${calc.protectionRadiusAtGroundM} m</strong></p>
+      <p>Calculated protection radius at module level (height = 2.5m): <strong>${calc.protectionRadiusAtHeightM} m</strong></p>
+
+      <h2>4. Compliance Comments</h2>
+      <ul>
+        ${calc.complianceNotes.map((note: string) => `<li>${note}</li>`).join('')}
+      </ul>
+    </body>
+    </html>
+  `;
+}
+
+function buildMvHvReportHtml(store: any, calc: any): string {
+  return `
+    <html>
+    <head>
+      <title>MV/HV Substation & Interconnection Report</title>
+      <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 40px; color: #333; line-height: 1.6; background-color: #fcfcfc; }
+        h1, h2 { color: #4f46e5; border-bottom: 2px solid #4f46e5; padding-bottom: 8px; }
+        table { width: 100%; border-collapse: collapse; margin: 20px 0; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+        th, td { border: 1px solid #ddd; padding: 12px; text-align: left; }
+        th { background-color: #f3f4f6; font-weight: 600; }
+        .summary-card { background-color: #f5f3ff; border-left: 6px solid #4f46e5; padding: 15px; margin: 20px 0; border-radius: 4px; }
+        ul { padding-left: 20px; }
+        li { margin-bottom: 8px; }
+      </style>
+    </head>
+    <body>
+      <h1>MV/HV Substation & Grid Compliance Report</h1>
+      <p><strong>Project Name:</strong> ${store.projectName || (store.projectConfig as any)?.name || 'Solar PV Installation'}</p>
+      <p><strong>Date:</strong> ${new Date().toISOString().slice(0, 10)}</p>
+      
+      <div class="summary-card">
+        <h3>Substation Electrical Summary</h3>
+        <p><strong>Inverter Duty Transformer:</strong> Sized at ${calc.selectedTransformerKva} kVA (Required: ${calc.requiredTransformerKva} kVA)</p>
+        <p><strong>MV Bus Short-Circuit Fault:</strong> ${calc.totalShortCircuitFaultCurrentKa} kA (Grid: ${calc.shortCircuitGridContributionKa} kA, PV: ${calc.shortCircuitSolarContributionKa} kA)</p>
+        <p><strong>Overcurrent Relay (50/51) Trip:</strong> ${calc.relayTripTimeOcS} s (TMS = ${store.mvConfig?.relayTmsOc})</p>
+        <p><strong>Earth Fault Relay (50N/51N) Trip:</strong> ${calc.relayTripTimeEfS} s (TMS = ${store.mvConfig?.relayTmsEf})</p>
+        <p><strong>CEA Connectivity compliance:</strong> ${calc.isCeaCompliant ? 'COMPLIANT' : 'WARNING: REVIEW POWER FACTOR'}</p>
+      </div>
+
+      <h2>1. Input Parameters</h2>
+      <table>
+        <tr><th>Parameter</th><th>Value</th></tr>
+        <tr><td>Voltage Grade</td><td>${store.mvConfig?.voltageGradeKv} kV</td></tr>
+        <tr><td>Grid Fault Level (MVA)</td><td>${store.mvConfig?.gridFaultLevelMva} MVA</td></tr>
+        <tr><td>Transformer Z%</td><td>${store.mvConfig?.transformerZPct} %</td></tr>
+        <tr><td>Transformer Overload Margin</td><td>${store.mvConfig?.transformerOverloadMarginPct} %</td></tr>
+      </table>
+
+      <h2>2. Short Circuit Analysis</h2>
+      <p>Transformer Impedance referred to MV side: <strong>${calc.transformerImpedanceOhmsMv} &Omega;</strong></p>
+      <p>Total short circuit current contribution: <strong>${calc.totalShortCircuitFaultCurrentKa} kA</strong></p>
+
+      <h2>3. CEA Compliance Checks</h2>
+      <ul>
+        ${calc.complianceNotes.map((note: string) => `<li>${note}</li>`).join('')}
+      </ul>
+    </body>
+    </html>
+  `;
+}
+
+function buildCivilReportHtml(store: any, calc: any): string {
+  return `
+    <html>
+    <head>
+      <title>Civil works & Drainage Design Report</title>
+      <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 40px; color: #333; line-height: 1.6; background-color: #fcfcfc; }
+        h1, h2 { color: #0891b2; border-bottom: 2px solid #0891b2; padding-bottom: 8px; }
+        table { width: 100%; border-collapse: collapse; margin: 20px 0; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+        th, td { border: 1px solid #ddd; padding: 12px; text-align: left; }
+        th { background-color: #f3f4f6; font-weight: 600; }
+        .summary-card { background-color: #ecfeff; border-left: 6px solid #0891b2; padding: 15px; margin: 20px 0; border-radius: 4px; }
+        ul { padding-left: 20px; }
+        li { margin-bottom: 8px; }
+      </style>
+    </head>
+    <body>
+      <h1>Civil Works & Stormwater Drainage Report</h1>
+      <p><strong>Project Name:</strong> ${store.projectName || (store.projectConfig as any)?.name || 'Solar PV Installation'}</p>
+      <p><strong>Date:</strong> ${new Date().toISOString().slice(0, 10)}</p>
+      
+      <div class="summary-card">
+        <h3>Civil & Site Summary</h3>
+        <p><strong>Peak Stormwater Runoff Flow (Q):</strong> ${calc.peakRunoffFlowM3s} m³/s</p>
+        <p><strong>Sized Concrete Open Channel:</strong> Width = ${calc.recommendedDrainWidthMm} mm, Depth = ${calc.recommendedDrainDepthMm} mm (Capacity: ${calc.drainCapacityM3s} m³/s) - <strong>${calc.isDrainAdequate ? 'ADEQUATE' : 'INSUFFICIENT'}</strong></p>
+        <p><strong>Internal perimeter Road:</strong> Sized at ${calc.calculatedRoadLengthM} m length, ${store.civilConfig?.roadWidthM} m width</p>
+        <p><strong>Perimeter Fencing:</strong> Sized at ${calc.calculatedFenceLengthM} m length, ${store.civilConfig?.fenceHeightM} m height</p>
+        <p><strong>Control Room Floor Footprint:</strong> ${calc.controlRoomFoundationAreaM2} m²</p>
+      </div>
+
+      <h2>1. Input Parameters</h2>
+      <table>
+        <tr><th>Parameter</th><th>Value</th></tr>
+        <tr><td>Rainfall Intensity</td><td>${store.civilConfig?.rainfallIntensityMmHr} mm/hr</td></tr>
+        <tr><td>Road Width</td><td>${store.civilConfig?.roadWidthM} m</td></tr>
+        <tr><td>Fence Height</td><td>${store.civilConfig?.fenceHeightM} m</td></tr>
+        <tr><td>Control Room Dimensions</td><td>${store.civilConfig?.controlRoomLength}m x ${store.civilConfig?.controlRoomWidth}m</td></tr>
+      </table>
+
+      <h2>2. Stormwater Sizing Calculations</h2>
+      <p>The stormwater runoff flow rate is computed via the Rational Method:</p>
+      <p>Q = C * I * A / 360 = <strong>${calc.peakRunoffFlowM3s} m³/s</strong></p>
+      <p>Discharge capacity is sized using Manning's open gravity channel flow equation: <strong>${calc.drainCapacityM3s} m³/s</strong></p>
+
+      <h2>3. Civil Details & Compliance Comments</h2>
+      <ul>
+        ${calc.complianceNotes.map((note: string) => `<li>${note}</li>`).join('')}
+      </ul>
+    </body>
+    </html>
+  `;
+}
+

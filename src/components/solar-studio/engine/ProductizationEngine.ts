@@ -37,6 +37,11 @@ export interface DRCInput {
   maxVoltageDropPct: number;
   maxTouchVoltageV?: number;
   maxArcFlashIncidentEnergyCal?: number;
+  moduleCantileverOverhangRatio?: number;
+  inverterNominalAcV?: number;
+  transformerNominalLvV?: number;
+  breakerCableShortCircuitWithstandKA?: number;
+  prospectiveGridFaultLevelKA?: number;
 }
 
 export interface DRCReport {
@@ -146,6 +151,39 @@ export function runDesignRulesCheck(input: DRCInput): DRCReport {
       severity: 'error',
       message: `Arc-flash incident energy (${input.maxArcFlashIncidentEnergyCal.toFixed(1)} cal/cm²) exceeds 40 cal/cm² dangerous limit.`,
       recommendation: 'No safe PPE exists. Install arc-quenching relays or reduce breaker instantaneous clearing time.',
+    });
+  }
+
+  // 6. Cross-Discipline Spacing Check
+  if (input.moduleCantileverOverhangRatio !== undefined && (input.moduleCantileverOverhangRatio < 0.20 || input.moduleCantileverOverhangRatio > 1.50)) {
+    items.push({
+      id: 'drc-struct-cantilever',
+      category: 'Structural Interface Spacing',
+      severity: 'warning',
+      message: `Module cantilever overhang ratio (${Math.round(input.moduleCantileverOverhangRatio * 100)}%) is outside safe limits (20% to 150% of rails support span).`,
+      recommendation: 'Adjust mounting table rails spacing or adjust layout to reduce module cantilever overhang.',
+    });
+  }
+
+  // 7. Equipment Voltage Compatibility Check
+  if (input.inverterNominalAcV !== undefined && input.transformerNominalLvV !== undefined && input.inverterNominalAcV !== input.transformerNominalLvV) {
+    items.push({
+      id: 'drc-volt-mismatch',
+      category: 'Electrical Equipment Compatibility',
+      severity: 'error',
+      message: `Inverter nominal AC output voltage (${input.inverterNominalAcV} V) does not match transformer low-voltage winding rating (${input.transformerNominalLvV} V).`,
+      recommendation: 'Select matching voltage parameters for the inverter AC output and transformer LV side.',
+    });
+  }
+
+  // 8. Cable Short-Circuit Safety Check
+  if (input.breakerCableShortCircuitWithstandKA !== undefined && input.prospectiveGridFaultLevelKA !== undefined && input.breakerCableShortCircuitWithstandKA < input.prospectiveGridFaultLevelKA) {
+    items.push({
+      id: 'drc-cable-short-circuit',
+      category: 'Electrical Safety & Protection',
+      severity: 'error',
+      message: `Selected AC feeder cable short-circuit withstand capacity (${input.breakerCableShortCircuitWithstandKA.toFixed(1)} kA for 1s) is less than the prospective grid fault current (${input.prospectiveGridFaultLevelKA.toFixed(1)} kA).`,
+      recommendation: 'Increase cable cross-sectional area or select copper conductor to enhance short-circuit rating.',
     });
   }
 

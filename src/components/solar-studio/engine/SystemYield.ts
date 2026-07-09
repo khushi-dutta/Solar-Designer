@@ -212,6 +212,8 @@ export function aggregateSystemYield(input: SystemYieldInput): SystemYieldResult
       bifacialClearanceM: sa.mountHeight || undefined,
       horizonProfile: horizonProfile ?? undefined,
       monthlySoilingLossPct: monthlySoilingLossPct ?? undefined,
+      structureType: sa.mountingConfig?.structureType || 'fixed_tilt_double',
+      groundCoverageRatio: sa.mountingConfig?.groundCoverageRatio ?? 0.5,
     };
     const r = useHourly
       ? calculateHourlyYield({

@@ -52,8 +52,15 @@ describe('buildCalcReportHtml', () => {
   it('renders every member check as a table row with status', () => {
     const report = sampleReport();
     const html = buildCalcReportHtml(report);
+    const checkNames: Record<string, string> = {
+      buckling: 'Buckling Check (IS 800:2007 Clause 7.5)',
+      tension: 'Tension Check (IS 800:2007 Clause 6)',
+      bending: 'Bending Check (IS 800:2007 Clause 8.2)',
+      deflection: 'Deflection Limit Check (IS 800:2007 Clause 5.6.1 / Table 6)',
+    };
     for (const c of report.checks) {
-      expect(html).toContain(`>${c.check}<`);
+      const expected = checkNames[c.check.toLowerCase()] || c.check;
+      expect(html).toContain(`>${expected}<`);
     }
     expect(html).toMatch(/class="status (pass|fail)"/);
   });

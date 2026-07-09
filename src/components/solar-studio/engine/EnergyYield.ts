@@ -88,6 +88,7 @@ export interface EnergyYieldInput {
   groundCoverageRatio?: number;
   /** Module clearance above ground (m) for the bifacial rear-gain estimate. Default 0.3. */
   bifacialClearanceM?: number;
+  structureType?: string;
   /**
    * Far-horizon obstruction elevations (degrees) in N evenly-spaced azimuth
    * bins from due north. When given, beam irradiance is blocked whenever the sun
@@ -124,6 +125,36 @@ export interface EnergyYieldResult {
 }
 
 // ─── Solar geometry helpers ───────────────────────────────────────────────────
+
+/** Symmetrical horizontal single axis tracker rotation and incidence calculation */
+export function calculateTrackerRotation(
+  cosZen: number,
+  solarAzimuthDeg: number,
+  gcr: number,
+  axisAzimuthDeg = 180,
+  maxRotationDeg = 60,
+): { tiltRad: number; cosInc: number; thetaRotDeg: number } {
+  const zenRad = Math.acos(Math.min(1.0, Math.max(-1.0, cosZen)));
+  const relAzRad = (solarAzimuthDeg - axisAzimuthDeg) * DEG;
+  const tanIdeal = Math.tan(zenRad) * Math.sin(relAzRad);
+  const thetaIdeal = Math.atan(tanIdeal);
+  
+  const maxRotRad = maxRotationDeg * DEG;
+  let theta = Math.max(-maxRotRad, Math.min(maxRotRad, thetaIdeal));
+  
+  // Backtracking logic (minimise row-to-row shading when GCR is specified)
+  if (gcr > 0 && Math.abs(theta) > 0) {
+    const temp = Math.min(1.0, Math.max(-1.0, Math.cos(theta) / gcr));
+    theta = theta - Math.sign(theta) * Math.acos(temp);
+  }
+  
+  const cosInc = Math.cos(theta) * cosZen - Math.sin(theta) * Math.sin(zenRad) * Math.sin(relAzRad);
+  return {
+    tiltRad: Math.abs(theta),
+    cosInc: Math.max(0, cosInc),
+    thetaRotDeg: theta / DEG,
+  };
+}
 
 /** Solar declination (degrees) for a given day of year. */
 function declination(dayOfYear: number): number {
@@ -205,6 +236,8 @@ function poaSubHourlySamples(
   kt: number,
   albedo: number,
   horizonProfile?: number[],
+  isTracker = false,
+  gcr = 0.5,
 ): number[] {
   const dayOfYear = REP_DAY_OF_YEAR[monthIndex];
   const dec = declination(dayOfYear);
@@ -248,13 +281,31 @@ function poaSubHourlySamples(
     const diffHour = Math.max(0, rd * diffuseDaily);
     const beamHour = Math.max(0, ghiHour - diffHour);
 
-    // Angle of incidence on the tilted surface.
-    const cosInc =
-      Math.sin(decRad) * Math.sin(latRad) * Math.cos(tiltRad) -
-      Math.sin(decRad) * Math.cos(latRad) * Math.sin(tiltRad) * Math.cos(surfAzRad) +
-      Math.cos(decRad) * Math.cos(latRad) * Math.cos(tiltRad) * Math.cos(omega) +
-      Math.cos(decRad) * Math.sin(latRad) * Math.sin(tiltRad) * Math.cos(surfAzRad) * Math.cos(omega) +
-      Math.cos(decRad) * Math.sin(tiltRad) * Math.sin(surfAzRad) * Math.sin(omega);
+    // Compute solar azimuth (needed for both tracking and horizon checks)
+    const sinZen = Math.sqrt(Math.max(0, 1 - cosZen * cosZen));
+    let sunAzDeg = 180;
+    if (sinZen > 1e-6) {
+      let cosAz = (Math.sin(decRad) - Math.sin(latRad) * cosZen) / (Math.cos(latRad) * sinZen);
+      cosAz = Math.max(-1, Math.min(1, cosAz));
+      const azFromN = Math.acos(cosAz) / DEG;        // 0..180 from north
+      sunAzDeg = omega > 0 ? 360 - azFromN : azFromN;    // afternoon → western half
+    }
+
+    let tilt = tiltRad;
+    let cosInc = 0;
+    if (isTracker) {
+      const rot = calculateTrackerRotation(cosZen, sunAzDeg, gcr);
+      tilt = rot.tiltRad;
+      cosInc = rot.cosInc;
+    } else {
+      // Angle of incidence on the fixed tilted surface.
+      cosInc =
+        Math.sin(decRad) * Math.sin(latRad) * Math.cos(tiltRad) -
+        Math.sin(decRad) * Math.cos(latRad) * Math.sin(tiltRad) * Math.cos(surfAzRad) +
+        Math.cos(decRad) * Math.cos(latRad) * Math.cos(tiltRad) * Math.cos(omega) +
+        Math.cos(decRad) * Math.sin(latRad) * Math.sin(tiltRad) * Math.cos(surfAzRad) * Math.cos(omega) +
+        Math.cos(decRad) * Math.sin(tiltRad) * Math.sin(surfAzRad) * Math.sin(omega);
+    }
 
     const rb = cosInc > 0 ? cosInc / cosZen : 0;
 
@@ -263,20 +314,12 @@ function poaSubHourlySamples(
     let beamFactor = 1;
     if (horizonProfile && horizonProfile.length > 0) {
       const elevDeg = Math.asin(Math.max(-1, Math.min(1, cosZen)) ) / DEG;
-      const sinZen = Math.sqrt(Math.max(0, 1 - cosZen * cosZen));
-      let azDeg = 180;
-      if (sinZen > 1e-6) {
-        let cosAz = (Math.sin(decRad) - Math.sin(latRad) * cosZen) / (Math.cos(latRad) * sinZen);
-        cosAz = Math.max(-1, Math.min(1, cosAz));
-        const azFromN = Math.acos(cosAz) / DEG;        // 0..180 from north
-        azDeg = omega > 0 ? 360 - azFromN : azFromN;    // afternoon → western half
-      }
-      if (elevDeg <= horizonElevationAt(azDeg, horizonProfile)) beamFactor = 0;
+      if (elevDeg <= horizonElevationAt(sunAzDeg, horizonProfile)) beamFactor = 0;
     }
 
     const poaBeam = beamHour * rb * beamFactor;
-    const poaDiffuse = diffHour * (1 + Math.cos(tiltRad)) / 2;        // isotropic sky
-    const poaReflected = ghiHour * albedo * (1 - Math.cos(tiltRad)) / 2;
+    const poaDiffuse = diffHour * (1 + Math.cos(tilt)) / 2;        // isotropic sky
+    const poaReflected = ghiHour * albedo * (1 - Math.cos(tilt)) / 2;
 
     samples.push(Math.max(0, poaBeam + poaDiffuse + poaReflected));
   }
@@ -296,8 +339,10 @@ function poaDailyForMonth(
   kt: number,
   albedo: number,
   horizonProfile?: number[],
+  isTracker = false,
+  gcr = 0.5,
 ): number {
-  const samples = poaSubHourlySamples(latDeg, tiltDeg, surfaceAzimuthDeg, monthIndex, kt, albedo, horizonProfile);
+  const samples = poaSubHourlySamples(latDeg, tiltDeg, surfaceAzimuthDeg, monthIndex, kt, albedo, horizonProfile, isTracker, gcr);
   let poaDaily = 0;
   for (const s of samples) poaDaily += s * STEP_HOURS;
   return Math.max(0, poaDaily);
@@ -386,6 +431,8 @@ function thermalFactorForMonth(
   ambientTempC: number | undefined,
   tempCoeffPmax: number,
   noct: number,
+  isTracker = false,
+  gcr = 0.5,
 ): number {
   if (ambientTempC === undefined || !Number.isFinite(ambientTempC)) return 1;
 
@@ -432,18 +479,36 @@ function thermalFactorForMonth(
     const diffHour = Math.max(0, rd * diffuseDaily);
     const beamHour = Math.max(0, ghiHour - diffHour);
 
-    const cosInc =
-      Math.sin(decRad) * Math.sin(latRad) * Math.cos(tiltRad) -
-      Math.sin(decRad) * Math.cos(latRad) * Math.sin(tiltRad) * Math.cos(surfAzRad) +
-      Math.cos(decRad) * Math.cos(latRad) * Math.cos(tiltRad) * Math.cos(omega) +
-      Math.cos(decRad) * Math.sin(latRad) * Math.sin(tiltRad) * Math.cos(surfAzRad) * Math.cos(omega) +
-      Math.cos(decRad) * Math.sin(tiltRad) * Math.sin(surfAzRad) * Math.sin(omega);
+    // Compute solar azimuth
+    const sinZen = Math.sqrt(Math.max(0, 1 - cosZen * cosZen));
+    let sunAzDeg = 180;
+    if (sinZen > 1e-6) {
+      let cosAz = (Math.sin(decRad) - Math.sin(latRad) * cosZen) / (Math.cos(latRad) * sinZen);
+      cosAz = Math.max(-1, Math.min(1, cosAz));
+      const azFromN = Math.acos(cosAz) / DEG;        // 0..180 from north
+      sunAzDeg = omega > 0 ? 360 - azFromN : azFromN;    // afternoon → western half
+    }
+
+    let tilt = tiltRad;
+    let cosInc = 0;
+    if (isTracker) {
+      const rot = calculateTrackerRotation(cosZen, sunAzDeg, gcr);
+      tilt = rot.tiltRad;
+      cosInc = rot.cosInc;
+    } else {
+      cosInc =
+        Math.sin(decRad) * Math.sin(latRad) * Math.cos(tiltRad) -
+        Math.sin(decRad) * Math.cos(latRad) * Math.sin(tiltRad) * Math.cos(surfAzRad) +
+        Math.cos(decRad) * Math.cos(latRad) * Math.cos(tiltRad) * Math.cos(omega) +
+        Math.cos(decRad) * Math.sin(latRad) * Math.sin(tiltRad) * Math.cos(surfAzRad) * Math.cos(omega) +
+        Math.cos(decRad) * Math.sin(tiltRad) * Math.sin(surfAzRad) * Math.sin(omega);
+    }
     const rb = cosInc > 0 ? cosInc / cosZen : 0;
 
     const poaHour =
       beamHour * rb +
-      diffHour * (1 + Math.cos(tiltRad)) / 2 +
-      ghiHour * albedo * (1 - Math.cos(tiltRad)) / 2;
+      diffHour * (1 + Math.cos(tilt)) / 2 +
+      ghiHour * albedo * (1 - Math.cos(tilt)) / 2;
     if (poaHour <= 0) continue;
 
     // poaHour is kWh/m² accrued over a 1-hour rate ⇒ instantaneous plane-of-array
@@ -471,16 +536,12 @@ export function monthlyPoaIrradiation(
   monthlyClearness: number[] = DEFAULT_MONTHLY_KT,
   albedo = 0.2,
   horizonProfile?: number[],
+  isTracker = false,
+  gcr = 0.5,
 ): number[] {
-  // Convert app azimuth (0=N, clockwise) to the Duffie–Beckman surface azimuth
-  // used by poaDailyForMonth (0 = geographic south, east negative, west
-  // positive). This is hemisphere-INDEPENDENT: the cos-incidence formula
-  // already handles the hemisphere via the signed latitude. (A previous
-  // hemisphere-dependent offset gave wrong transposition for southern-
-  // hemisphere orientations.)
   const surfaceAzimuth = azimuthDeg - 180;
   return DAYS_IN_MONTH.map((days, m) =>
-    poaDailyForMonth(latitude, tiltDeg, surfaceAzimuth, m, monthlyClearness[m], albedo, horizonProfile) * days
+    poaDailyForMonth(latitude, tiltDeg, surfaceAzimuth, m, monthlyClearness[m], albedo, horizonProfile, isTracker, gcr) * days
   );
 }
 
@@ -498,15 +559,16 @@ export function monthlyThermalFactors(
   monthlyClearness: number[] = DEFAULT_MONTHLY_KT,
   monthlyTempC?: number[],
   albedo = 0.2,
+  isTracker = false,
+  gcr = 0.5,
 ): number[] {
-  // Hemisphere-independent app→Duffie–Beckman azimuth conversion (see
-  // monthlyPoaIrradiation). The signed latitude handles the hemisphere.
   const surfaceAzimuth = azimuthDeg - 180;
   return DAYS_IN_MONTH.map((_d, m) =>
     thermalFactorForMonth(
       latitude, tiltDeg, surfaceAzimuth, m,
       monthlyClearness[m], albedo,
       monthlyTempC?.[m], tempCoeffPmax, noct,
+      isTracker, gcr,
     )
   );
 }
@@ -541,10 +603,12 @@ export function calculateEnergyYield(input: EnergyYieldInput): EnergyYieldResult
 
   const systemKw = (panelCount * moduleWattage) / 1000;
   const shade = Math.max(0, Math.min(1, shadingFactor));
+  const isTracker = input.structureType === 'sat_single_axis';
+  const gcr = input.groundCoverageRatio ?? 0.5;
 
   // Monthly POA irradiation (kWh/m²) for this orientation, including far-horizon
   // (terrain/skyline) beam shading when a horizon profile is supplied.
-  const monthlyPoa = monthlyPoaIrradiation(latitude, tiltDeg, azimuthDeg, monthlyClearness, albedo, horizonProfile);
+  const monthlyPoa = monthlyPoaIrradiation(latitude, tiltDeg, azimuthDeg, monthlyClearness, albedo, horizonProfile, isTracker, gcr);
 
   // Bifacial rear-side gain (constant multiplicative factor) and per-month
   // soiling loss factor (1 − soiling). Both default to no effect.
@@ -562,7 +626,7 @@ export function calculateEnergyYield(input: EnergyYieldInput): EnergyYieldResult
   // a datasheet/PVsyst-style yield rather than absorbing all thermal loss into
   // the flat system-loss term.
   const thermalFactors = monthlyThermalFactors(
-    latitude, tiltDeg, azimuthDeg, tempCoeffPmax, noct, monthlyClearness, monthlyTempC, albedo,
+    latitude, tiltDeg, azimuthDeg, tempCoeffPmax, noct, monthlyClearness, monthlyTempC, albedo, isTracker, gcr,
   );
 
   // The explicit thermal model is only active when ambient temperature is
@@ -583,7 +647,7 @@ export function calculateEnergyYield(input: EnergyYieldInput): EnergyYieldResult
   const surfaceAzimuth = azimuthDeg - 180;
   const monthlyClip = DAYS_IN_MONTH.map((_d, m) => {
     if (!(inverterAcKw && inverterAcKw > 0)) return 1;
-    const samples = poaSubHourlySamples(latitude, tiltDeg, surfaceAzimuth, m, monthlyClearness[m], albedo, horizonProfile);
+    const samples = poaSubHourlySamples(latitude, tiltDeg, surfaceAzimuth, m, monthlyClearness[m], albedo, horizonProfile, isTracker, gcr);
     // Bifacial rear gain raises instantaneous DC and so increases clipping.
     const scaleKwPerPoa = systemKw * effectiveLossFactor * thermalFactors[m] * shade * (1 + bifacialGain);
     return clippingFactorForMonth(samples, scaleKwPerPoa, inverterAcKw);

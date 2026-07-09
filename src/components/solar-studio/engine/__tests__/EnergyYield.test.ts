@@ -6,6 +6,7 @@ import {
   bifacialGainFraction,
   horizonElevationAt,
   indiaMonthlySoilingLossPct,
+  calculateTrackerRotation,
 } from '../EnergyYield';
 
 describe('extraterrestrialDaily', () => {
@@ -156,5 +157,21 @@ describe('calculateEnergyYield — energy-model refinements', () => {
     const r = calculateEnergyYield({ ...base });
     expect(r.bifacialGainPct).toBe(0);
     expect(r.soilingLossPct).toBe(0);
+  });
+});
+
+describe('calculateTrackerRotation — Backtracking validation', () => {
+  it('correctly calculates backtracking rotation angles and limits them', () => {
+    const noon = calculateTrackerRotation(1.0, 180, 0.5);
+    expect(noon.thetaRotDeg).toBeCloseTo(0, 1);
+    expect(noon.tiltRad).toBeCloseTo(0, 1);
+
+    const morning = calculateTrackerRotation(0.5, 90, 0.5);
+    expect(morning.thetaRotDeg).toBeLessThan(0); // tilted east
+    expect(Math.abs(morning.thetaRotDeg)).toBeLessThan(60.1);
+
+    const highGcr = calculateTrackerRotation(0.3, 90, 0.8);
+    const lowGcr = calculateTrackerRotation(0.3, 90, 0.2);
+    expect(Math.abs(highGcr.thetaRotDeg)).toBeLessThan(Math.abs(lowGcr.thetaRotDeg));
   });
 });

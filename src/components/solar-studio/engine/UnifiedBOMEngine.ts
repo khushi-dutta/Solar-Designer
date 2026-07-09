@@ -17,6 +17,7 @@ import { MODULE_DATABASE, INVERTER_DATABASE, getEffectiveInverters, getBestInver
 import { calculateStringWireLength3D, calculateAcCableRoute3D } from './WireRoutingEngine';
 import { generateStructure, resolveMountingConfig, generateBOM } from './MountingStructureEngine';
 import { generateSLDConfiguration } from '../../../utils/sld-calculator';
+import { calculateAuxPowerSizing } from './AuxPowerUpsEngine';
 
 function round(val: number, decimals: number = 1): number {
   const factor = Math.pow(10, decimals);
@@ -543,6 +544,73 @@ export function generateUnifiedProjectBOM(store: any): BOMItem[] {
       notes: 'Class C/E electrical fire suppression unit located adjacent to inverter & distribution panels.'
     });
   }
+
+  // ─── 7. SCADA, Aux Power & Water Cleaning (EPC Sizing) ──────────────────────────
+  const isTracker = store.subArrays[0]?.mountingConfig?.structureType === 'sat_single_axis';
+  const trackerCount = isTracker ? store.subArrays.reduce((sum: number, sa: any) => sum + (sa.trackerRowsCount || 10), 0) : 0;
+  
+  const auxSizing = calculateAuxPowerSizing({
+    systemKwp: systemKw,
+    trackerCount: trackerCount,
+    autonomyHours: store.civilConfig?.upsAutonomyHours || 4.0,
+    batteryVoltage: store.civilConfig?.upsBatteryVoltage || 48.0,
+    litersPerModule: store.civilConfig?.waterLitersPerModule || 4.0,
+    cleaningCyclesPerYear: store.civilConfig?.cleaningCyclesPerYear || 24,
+    inverterCount: effectiveInverters?.length || 1,
+    gridVoltageKv: store.mvConfig?.voltageGradeKv || 11.0,
+    structureType: store.subArrays[0]?.mountingConfig?.structureType || 'fixed_tilt_double',
+    moduleCount: totalModules || 100,
+  });
+
+  // Add Aux step-down Transformer
+  items.push({
+    category: 'Substation & Aux Power',
+    description: `Auxiliary Step-down Power Transformer - ${auxSizing.auxTransformerKva} kVA (415V/230V, Dyn11, ONAN, Outdoor)`,
+    make: 'Schneider / ABB / Voltamp',
+    unit: 'Nos',
+    quantity: 1,
+    unitWeightKg: auxSizing.auxTransformerKva * 12,
+    totalWeightKg: auxSizing.auxTransformerKva * 12,
+    notes: `Provides auxiliary power for tracker motors, CCTV, lighting, and UPS chargers.`
+  });
+
+  // Add UPS Battery Bank
+  items.push({
+    category: 'Substation & Aux Power',
+    description: `SCADA UPS Backup Battery Bank - ${auxSizing.upsBatteryAh} Ah (${store.civilConfig?.upsBatteryVoltage || 48}V DC System, VRLA Gel Maintenance-free)`,
+    make: 'Exide / Amara Raja / Luminous',
+    unit: 'Nos',
+    quantity: 1,
+    unitWeightKg: auxSizing.upsBatteryAh * 0.35 * ((store.civilConfig?.upsBatteryVoltage || 48) === 110 ? 4.0 : 1.0),
+    totalWeightKg: round(auxSizing.upsBatteryAh * 0.35 * ((store.civilConfig?.upsBatteryVoltage || 48) === 110 ? 4.0 : 1.0)),
+    notes: `Provides ${store.civilConfig?.upsAutonomyHours || 4.0} hours autonomy for critical communication networks.`
+  });
+
+  // Add Module Cleaning Water Storage Tank
+  items.push({
+    category: 'Water Cleaning & Infrastructure',
+    description: `Raw Water Storage Tank - ${auxSizing.waterTankL} Litres (Heavy-duty Triple Layer LLDPE Tank)`,
+    make: 'Sintex / Supreme / Plasto',
+    unit: 'Nos',
+    quantity: 1,
+    unitWeightKg: auxSizing.waterTankL * 0.04,
+    totalWeightKg: round(auxSizing.waterTankL * 0.04),
+    notes: `Holds 2 full washing cycles of raw water for module cleaning (${auxSizing.waterPerWashL} Litres per wash).`
+  });
+
+  // Add Safety Signages schedule
+  auxSizing.signages.forEach(sign => {
+    items.push({
+      category: 'Safety & Consumables',
+      description: `${sign.description} (${sign.material}, ${sign.dimensionsMm}mm)`,
+      make: 'Safety Standards Presets',
+      unit: 'Nos',
+      quantity: sign.quantity,
+      unitWeightKg: 0.4,
+      totalWeightKg: round(sign.quantity * 0.4),
+      notes: `Compliant with ${sign.standard} safety requirements.`
+    });
+  });
 
   return items;
 }

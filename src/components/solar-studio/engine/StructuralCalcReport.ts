@@ -26,6 +26,21 @@ function esc(s: unknown): string {
   return String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 }
 
+function formatCheckWithClause(check: string): string {
+  switch (check.toLowerCase()) {
+    case 'buckling':
+      return 'Buckling Check (IS 800:2007 Clause 7.5)';
+    case 'tension':
+      return 'Tension Check (IS 800:2007 Clause 6)';
+    case 'bending':
+      return 'Bending Check (IS 800:2007 Clause 8.2)';
+    case 'deflection':
+      return 'Deflection Limit Check (IS 800:2007 Clause 5.6.1 / Table 6)';
+    default:
+      return check;
+  }
+}
+
 function row(label: string, value: string): string {
   return `<tr><td class="lbl">${esc(label)}</td><td class="val">${esc(value)}</td></tr>`;
 }
@@ -77,7 +92,7 @@ export function buildCalcReportHtml(report: StructuralReport, meta: CalcReportMe
   const checkRows = report.checks.map(c => `
     <tr class="${c.status === 'FAIL' ? 'fail' : ''}">
       <td>${esc(c.role)}${c.upsized ? ' <span class="up">↑</span>' : ''}</td>
-      <td>${esc(c.check)}</td>
+      <td>${esc(formatCheckWithClause(c.check))}</td>
       <td class="num">${esc(c.demand)}</td>
       <td class="num">${esc(c.capacity)}</td>
       <td>${esc(c.unit)}</td>
@@ -117,7 +132,7 @@ export function buildCalcReportHtml(report: StructuralReport, meta: CalcReportMe
   ].join('') : '';
 
   const connectionSection = report.connections ? `
-    <h2>6. Connection Design - IS 800 Clause 10</h2>
+    <h2>6. Connection Design — IS 800:2007 Clause 10 (Connections)</h2>
     <table class="checks">
       <tr><th>Connection</th><th>Check</th><th>Design</th><th>Util.</th><th>Result</th></tr>
       ${connectionRows}
@@ -214,7 +229,7 @@ export function buildCalcReportHtml(report: StructuralReport, meta: CalcReportMe
 <body><div class="sheet">
   <header>
     <h1>Structural Design Calculation</h1>
-    <div class="sub">Solar PV Mounting Structure — IS 875 (Pt 3) · IS 800 (LSD) · IS 1893 (Pt 1)</div>
+    <div class="sub">Solar PV Mounting Structure — IS 875 Part 3:2015 · IS 800:2007 (Limit State Design) · IS 1893 Part 1:2016</div>
   </header>
 
   <div class="titleblock">
@@ -230,20 +245,20 @@ export function buildCalcReportHtml(report: StructuralReport, meta: CalcReportMe
     ${anyFail ? '✗ ONE OR MORE MEMBER CHECKS FAIL — design revision required.' : '✓ All member capacity checks PASS at the design load combinations.'}
   </div>
 
-  <h2>1. Wind Load — IS 875 (Part 3)</h2>
+  <h2>1. Wind Load — IS 875 Part 3:2015</h2>
   <table class="params">${windRows}</table>
 
-  <h2>2. Seismic — IS 1893 (Part 1)</h2>
+  <h2>2. Seismic — IS 1893 Part 1:2016</h2>
   <table class="params">${seismicRows}</table>
 
   <h2>3. Design Loads</h2>
   <table class="params">${loadRows}</table>
   ${snowRows ? `<h3>Snow Distribution Cases</h3><table class="checks"><tr><th>Case</th><th>Local pressure</th><th>Coverage</th><th>Equivalent pressure</th></tr>${snowRows}</table>` : ''}
 
-  <h2>4. Load Combinations — IS 800 (Limit State)</h2>
+  <h2>4. Load Combinations — IS 800:2007 Clause 3.5 / 5.3 (Limit State Design)</h2>
   <ul>${comboItems}</ul>
 
-  <h2>5. Member Capacity Checks — IS 800</h2>
+  <h2>5. Member Capacity Checks — IS 800:2007</h2>
   <table class="checks">
     <tr><th>Member</th><th>Check</th><th>Demand</th><th>Capacity</th><th>Unit</th><th>Util.</th><th>Result</th></tr>
     ${checkRows}

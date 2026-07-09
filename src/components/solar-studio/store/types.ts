@@ -680,6 +680,59 @@ export type SolarAccessResult =
   | { success: true; data: SolarAccessData }
   | { success: false; error: SolarAccessError };
 
+export interface EarthingConfig {
+  soilResistivityOm: number;
+  faultCurrentKa: number;
+  faultDurationS: number;
+  electrodeType: 'gi' | 'copper';
+  electrodeLengthM: number;
+  electrodeDiameterMm: number;
+  surfaceLayerType: 'none' | 'concrete' | 'gravel';
+  surfaceLayerResistivityOm: number;
+  surfaceLayerThicknessM: number;
+}
+
+export interface LightningConfig {
+  thunderstormDaysPerYear: number;
+  lpsClass: 'I' | 'II' | 'III' | 'IV';
+  mastHeightM: number;
+  protectionAngleMode: boolean;
+}
+
+export interface MvConfig {
+  voltageGradeKv: 11 | 33;
+  gridFaultLevelMva: number;
+  transformerOverloadMarginPct: number;
+  transformerZPct: number;
+  relayTmsOc: number;
+  relayTmsEf: number;
+  relayPlugSettingOcPct: number;
+  relayPlugSettingEfPct: number;
+}
+
+export interface CivilConfig {
+  rainfallIntensityMmHr: number;
+  roadWidthM: number;
+  fenceHeightM: number;
+  controlRoomX: number;
+  controlRoomY: number;
+  controlRoomWidth: number;
+  controlRoomLength: number;
+  upsAutonomyHours?: number;
+  upsBatteryVoltage?: number;
+  waterLitersPerModule?: number;
+  cleaningCyclesPerYear?: number;
+}
+
+export interface DocControl {
+  designedBy: string;
+  checkedBy: string;
+  approvedBy: string;
+  projectNumber: string;
+  drawingPrefix: string;
+  startDrawingNo: number;
+}
+
 // ─── Full Design State ──────────────────────────────────────────────────────
 
 export interface DesignData {
@@ -691,6 +744,11 @@ export interface DesignData {
   textBlocks: DesignTextBlock[];
   solarAccess: SolarAccessData;
   elevationMarkers: DesignElevationMarker[];
+  earthingConfig?: EarthingConfig;
+  lightningConfig?: LightningConfig;
+  mvConfig?: MvConfig;
+  civilConfig?: CivilConfig;
+  docControl?: DocControl;
 }
 
 // ─── Clipboard ───────────────────────────────────────────────────────────────

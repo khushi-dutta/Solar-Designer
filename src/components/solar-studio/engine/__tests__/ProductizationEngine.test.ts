@@ -44,6 +44,32 @@ describe('ProductizationEngine (DRC, Undo/Redo, Presets)', () => {
       expect(rep.errorsCount).toBe(0);
       expect(rep.items[0].id).toBe('drc-pass');
     });
+
+    it('flags warnings/errors for cross-discipline spacing, voltage mismatch, and cable withstand issues', () => {
+      const rep = runDesignRulesCheck({
+        systemVoltageDC: 1000,
+        inverterMaxInputVoltageV: 1000,
+        inverterMpptMinV: 200,
+        inverterMpptMaxV: 850,
+        stringVocMaxV: 900,
+        stringVmpMinV: 350,
+        stringVmpMaxV: 750,
+        dcAcRatio: 1.25,
+        maxVoltageDropPct: 1.5,
+        moduleCantileverOverhangRatio: 1.65, // too high! (over 150%)
+        inverterNominalAcV: 400,
+        transformerNominalLvV: 690, // mismatch!
+        breakerCableShortCircuitWithstandKA: 15.0,
+        prospectiveGridFaultLevelKA: 25.0, // cable withstand too low!
+      });
+
+      expect(rep.isValid).toBe(false);
+      expect(rep.errorsCount).toBe(2); // voltage mismatch and cable withstand
+      expect(rep.warningsCount).toBe(1); // cantilever overhang ratio
+      expect(rep.items.find(i => i.id === 'drc-struct-cantilever')).toBeDefined();
+      expect(rep.items.find(i => i.id === 'drc-volt-mismatch')).toBeDefined();
+      expect(rep.items.find(i => i.id === 'drc-cable-short-circuit')).toBeDefined();
+    });
   });
 
   describe('Undo/Redo State History Manager', () => {

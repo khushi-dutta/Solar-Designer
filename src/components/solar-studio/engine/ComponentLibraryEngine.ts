@@ -105,6 +105,36 @@ export function parsePanFile(fileText: string): PVModuleData {
 }
 
 /**
+ * Exports structured PVModuleData to a standard PVsyst .pan file format.
+ */
+export function exportPanFile(mod: PVModuleData): string {
+  return [
+    'PVsyst_Version=6.8.0',
+    'Version=6.80',
+    'Flags=$00',
+    '[PVsyst_Object]',
+    'PVModule',
+    '[Properties]',
+    `Model=${mod.model}`,
+    `Manufacturer=${mod.manufacturer}`,
+    `Technology=${mod.technology}`,
+    `NCells=${mod.cellsCount}`,
+    `Pmax=${mod.pmpStcW.toFixed(1)}`,
+    `Voc=${mod.vocStcV.toFixed(2)}`,
+    `Isc=${mod.iscStcA.toFixed(2)}`,
+    `Vmp=${mod.vmpStcV.toFixed(2)}`,
+    `Imp=${mod.impStcA.toFixed(2)}`,
+    `mu_pmax=${mod.tempCoeffPmpPctPerC.toFixed(4)}`,
+    `mu_voc=${mod.tempCoeffVocPctPerC.toFixed(4)}`,
+    `mu_isc=${mod.tempCoeffIscPctPerC.toFixed(4)}`,
+    `Length=${(mod.lengthMm / 1000).toFixed(3)}`,
+    `Width=${(mod.widthMm / 1000).toFixed(3)}`,
+    `Weight=${(mod.weightKg || 25.0).toFixed(1)}`,
+    `BifacialityFactor=${(mod.bifacialityFactor || 0.70).toFixed(2)}`,
+  ].join('\n') + '\n';
+}
+
+/**
  * Parses PVsyst .ond file text into structured GridInverterData.
  */
 export function parseOndFile(fileText: string): GridInverterData {
@@ -145,6 +175,34 @@ export function parseOndFile(fileText: string): GridInverterData {
     euroEfficiencyPct: parseFloat(kv.get('effeuro') || '98.1'),
     cecEfficiencyPct: parseFloat(kv.get('effcec') || '98.2'),
   };
+}
+
+/**
+ * Exports structured GridInverterData to a standard PVsyst .ond file format.
+ */
+export function exportOndFile(inv: GridInverterData): string {
+  return [
+    'PVsyst_Version=6.8.0',
+    'Version=6.80',
+    'Flags=$00',
+    '[PVsyst_Object]',
+    'Inverter',
+    '[Properties]',
+    `Model=${inv.model}`,
+    `Manufacturer=${inv.manufacturer}`,
+    `PnomAC=${(inv.nominalAcPowerKw).toFixed(1)}`,
+    `PmaxAC=${(inv.maxAcPowerKw).toFixed(1)}`,
+    `IacMax=${inv.maxAcCurrentA.toFixed(1)}`,
+    `PmaxDC=${inv.maxDcPowerKw.toFixed(1)}`,
+    `VdcMax=${inv.maxDcVoltageV.toFixed(1)}`,
+    `VmppMin=${inv.mpptMinVoltageV.toFixed(1)}`,
+    `VmppMax=${inv.mpptMaxVoltageV.toFixed(1)}`,
+    `NMppt=${inv.mptTrackersCount}`,
+    `IMpptMax=${inv.maxInputCurrentPerMpptA.toFixed(1)}`,
+    `EffMax=${inv.nominalEfficiencyPct.toFixed(2)}`,
+    `EffEuro=${inv.euroEfficiencyPct.toFixed(2)}`,
+    `EffCEC=${(inv.cecEfficiencyPct || inv.euroEfficiencyPct).toFixed(2)}`,
+  ].join('\n') + '\n';
 }
 
 /**

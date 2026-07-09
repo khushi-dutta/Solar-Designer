@@ -9,6 +9,7 @@ import type {
   DesignModule, DesignString, LayerVisibility, SolarAccessResult, SolarAccessData, SolarAccessError,
   ModuleSpec, InverterSpec, Point2D, ClipboardItem,
   BOMItem, MountingConfig, DesignElevationMarker,
+  EarthingConfig, LightningConfig, MvConfig, CivilConfig, DocControl,
 } from './types';
 import { uid, pointInPolygon } from '../utils/geometry';
 import { generateStructure, resolveMountingConfig } from '../engine/MountingStructureEngine';
@@ -305,6 +306,18 @@ interface DesignStoreState {
     /** Sky-view factor for diffuse availability in solar access (0–1, 1=open sky). */
     skyViewFactor: number;
   };
+  earthingConfig: EarthingConfig;
+  lightningConfig: LightningConfig;
+  mvConfig: MvConfig;
+  civilConfig: CivilConfig;
+  docControl: DocControl;
+
+  updateEarthingConfig: (c: Partial<EarthingConfig>) => void;
+  updateLightningConfig: (c: Partial<LightningConfig>) => void;
+  updateMvConfig: (c: Partial<MvConfig>) => void;
+  updateCivilConfig: (c: Partial<CivilConfig>) => void;
+  updateDocControl: (c: Partial<DocControl>) => void;
+
   // Design data
   roofs: DesignRoof[];
   obstructions: DesignObstruction[];
@@ -650,6 +663,54 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
     bifacialEnabled: false,
     bifacialityFactor: 0.7,
     skyViewFactor: 1,
+  },
+  earthingConfig: {
+    soilResistivityOm: 100,
+    faultCurrentKa: 10,
+    faultDurationS: 1.0,
+    electrodeType: 'gi',
+    electrodeLengthM: 3.0,
+    electrodeDiameterMm: 17.2,
+    surfaceLayerType: 'gravel',
+    surfaceLayerResistivityOm: 2500,
+    surfaceLayerThicknessM: 0.1,
+  },
+  lightningConfig: {
+    thunderstormDaysPerYear: 40,
+    lpsClass: 'III',
+    mastHeightM: 5.0,
+    protectionAngleMode: false,
+  },
+  mvConfig: {
+    voltageGradeKv: 11,
+    gridFaultLevelMva: 500,
+    transformerOverloadMarginPct: 10,
+    transformerZPct: 5.0,
+    relayTmsOc: 0.1,
+    relayTmsEf: 0.1,
+    relayPlugSettingOcPct: 100,
+    relayPlugSettingEfPct: 20,
+  },
+  civilConfig: {
+    rainfallIntensityMmHr: 50,
+    roadWidthM: 4.0,
+    fenceHeightM: 2.0,
+    controlRoomX: 0,
+    controlRoomY: 0,
+    controlRoomWidth: 6,
+    controlRoomLength: 8,
+    upsAutonomyHours: 4.0,
+    upsBatteryVoltage: 48,
+    waterLitersPerModule: 4.0,
+    cleaningCyclesPerYear: 24,
+  },
+  docControl: {
+    designedBy: 'Engineer',
+    checkedBy: 'Senior Engineer',
+    approvedBy: 'Engineering Head',
+    projectNumber: 'PRJ-001',
+    drawingPrefix: 'SLD-GA',
+    startDrawingNo: 1,
   },
 
   // Initial Data
@@ -1629,6 +1690,11 @@ export const useDesignStore = create<DesignStoreState>()((set, get) => ({
     for (const sa of get().subArrays) get().updateBOM(sa.id);
   },
   setEnergyOptions: (opts) => set(s => ({ energyOptions: { ...s.energyOptions, ...opts } })),
+  updateEarthingConfig: (c) => set(s => ({ earthingConfig: { ...s.earthingConfig, ...c } })),
+  updateLightningConfig: (c) => set(s => ({ lightningConfig: { ...s.lightningConfig, ...c } })),
+  updateMvConfig: (c) => set(s => ({ mvConfig: { ...s.mvConfig, ...c } })),
+  updateCivilConfig: (c) => set(s => ({ civilConfig: { ...s.civilConfig, ...c } })),
+  updateDocControl: (c) => set(s => ({ docControl: { ...s.docControl, ...c } })),
 
   // ─── Sun simulation ──────────────────────────────────────────────────────
 
