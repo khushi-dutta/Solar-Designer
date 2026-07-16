@@ -157,12 +157,16 @@ describe('Structure BOM — all structure types', () => {
     expect(find(bom, 'Rail Splice')).toBeUndefined(); // no rails on a tracker
   });
 
-  it('flush/elevated roofs list attachment hardware once, not as duplicate foundation points', () => {
+  it('flush/elevated roofs list exactly one attachment system, not duplicates', () => {
     for (const type of ['flush_roof', 'elevated_roof'] as const) {
       const bom = bomFor(makeSubArray(type, 3, 5));
-      const hardware = type === 'flush_roof' ? find(bom, 'L-Feet') : find(bom, 'Roof Hooks');
+      const hardware = type === 'flush_roof' ? find(bom, 'L-Feet') : find(bom, 'Base Plate ');
       expect(hardware, `${type} attachment hardware`).toBeDefined();
       expect(find(bom, 'points'), `${type} should not also list generic foundation points`).toBeUndefined();
+      // One support system per package: never both plates and L-feet/hooks.
+      expect(find(bom, 'Roof Hooks'), `${type} must not list roof hooks`).toBeUndefined();
+      if (type === 'flush_roof') expect(find(bom, 'Base Plate '), 'flush roof must not also list base plates').toBeUndefined();
+      else expect(find(bom, 'L-Feet'), 'elevated roof must not also list L-feet').toBeUndefined();
     }
   });
 

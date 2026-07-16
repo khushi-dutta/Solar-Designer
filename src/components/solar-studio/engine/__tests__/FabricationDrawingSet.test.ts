@@ -52,7 +52,7 @@ function build(structureType: MountingStructureType) {
 describe('buildFabricationDrawingSetHtml', () => {
   it.each(ALL_TYPES)('produces a coherent multi-sheet set for %s', (type) => {
     const { parts, html } = build(type);
-    const sheetCount = 4 + parts.length;
+    const sheetCount = 6 + parts.length;
 
     // At least one fabricated part sheet.
     expect(parts.length).toBeGreaterThan(0);
@@ -67,7 +67,9 @@ describe('buildFabricationDrawingSetHtml', () => {
 
     // Fixed sheets are present.
     expect(html).toContain('GENERAL ARRANGEMENT');
+    expect(html).toContain('ISOMETRIC VIEW');
     expect(html).toContain('CONNECTION DETAILS');
+    expect(html).toContain('INSTALLATION / TORQUE');
     expect(html).toContain('BILL OF MATERIAL');
 
     // One part sheet per fabricated member, numbered 1..parts.length.

@@ -615,7 +615,7 @@ export function generateBOM(draft: AssemblyDraft, subArray: DesignSubArray, conf
       const unitWeightKg = round(0.000025 * group.diameterMm ** 2 * (group.diameterMm * 6), 3);
       const label = group.connection === 'purlin_to_rafter' ? 'Purlin-to-Rafter Cleat'
         : group.connection === 'rafter_to_column' ? 'Rafter-to-Column'
-          : 'Base Plate Anchor';
+          : config.structureType === 'flush_roof' ? 'L-Foot Roof Anchor' : 'Base Plate Anchor';
       items.push({
         category: 'fasteners',
         description: `M${group.diameterMm} Grade ${group.grade} Bolt Sets - ${label}`,
@@ -637,7 +637,9 @@ export function generateBOM(draft: AssemblyDraft, subArray: DesignSubArray, conf
       });
     }
 
-    if (opts.connectionDesign.basePlate && draft.foundations.length > 0) {
+    // Flush roofs attach through L-feet — a steel base plate would be a second,
+    // contradictory support system on the same drawing set.
+    if (opts.connectionDesign.basePlate && draft.foundations.length > 0 && config.structureType !== 'flush_roof') {
       const bp = opts.connectionDesign.basePlate;
       const unitWeightKg = round(bp.widthMm * bp.lengthMm * bp.thicknessMm * 7.85e-6);
       items.push({
@@ -665,22 +667,23 @@ export function generateBOM(draft: AssemblyDraft, subArray: DesignSubArray, conf
     });
   }
 
-  // L-feet / Roof Hooks
-  if (['flush_roof', 'elevated_roof'].includes(config.structureType)) {
+  // L-feet: flush roofs only. Elevated roof posts land on anchored base plates
+  // (already itemised above) — listing roof hooks as well would specify two
+  // incompatible attachment systems in one package.
+  if (config.structureType === 'flush_roof') {
       const railLength = Array.from(memberGroups.values()).find(g => g.type === 'rail')?.length || 0;
       // Tighter L-foot spacing in high-wind areas (Vb ≥ 47 m/s, IS 875 Zone IV+).
       const vb = config.basicWindSpeedMs ?? BASIC_WIND_SPEED_BY_ZONE[config.windZone];
       const spacing = vb >= 47 ? 1.2 : 1.5;
       const lFeetCount = Math.ceil(railLength / spacing) + subArray.tableRows * 2;
-      const unitWeight = config.structureType === 'flush_roof' ? 0.12 : 0.25;
-      
+
       items.push({
         category: 'fasteners',
-        description: config.structureType === 'flush_roof' ? 'L-Feet (Aluminum)' : 'Roof Hooks (Stainless)',
+        description: 'L-Feet (Aluminum)',
         unit: 'pcs',
         quantity: lFeetCount,
-        unitWeightKg: unitWeight,
-        totalWeightKg: round(lFeetCount * unitWeight),
+        unitWeightKg: 0.12,
+        totalWeightKg: round(lFeetCount * 0.12),
       });
   }
   

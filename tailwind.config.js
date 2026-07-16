@@ -9,6 +9,7 @@ export default {
     extend: {
       fontFamily: {
         sans: [
+          '"Outfit"',
           '"Inter"',
           '-apple-system',
           'BlinkMacSystemFont',
@@ -23,6 +24,7 @@ export default {
           '"Segoe UI Symbol"',
         ],
         display: [
+          '"Outfit"',
           '-apple-system',
           'BlinkMacSystemFont',
           '"SF Pro Display"',

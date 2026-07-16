@@ -41,8 +41,9 @@ describe('generateFabricationBatch', () => {
       format: 'pdf',
     });
     expect(html).toContain('<!doctype html>');
-    expect(html).toContain('ARRAY 1 / 2');
-    expect(html).toContain('ARRAY 2 / 2');
+    // Each array's set opens with its own cover / drawing-register sheet.
+    expect((html.match(/FABRICATION DRAWING PACKAGE/g) || []).length).toBe(2);
+    expect((html.match(/DRAWING REGISTER/g) || []).length).toBe(2);
     expect(html).toContain('GROUND MOUNT — DOUBLE ROW FIXED TILT MMS');
     expect(html).toContain('SINGLE-AXIS TRACKER MMS');
     expect(html).not.toContain('NaN');

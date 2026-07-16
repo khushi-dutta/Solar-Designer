@@ -89,7 +89,8 @@ function profileLabel(p: ProfileConfig): string {
   const t = p.thicknessMm;
   switch (p.profile) {
     case 'c_channel': return `C-Channel ${d.width}×${d.height}×${t}`;
-    case 'hat_channel': return `Hat/Purlin ${d.topWidth}×${d.height}×${t}`;
+    // Overall width (crown + both lips) — must match the BOM section-size convention.
+    case 'hat_channel': return `Hat ${(d.topWidth || 0) + 2 * (d.bottomLip || 0)}×${d.height}×${d.bottomLip}×${t}`;
     case 'shs': return `SHS ${d.width}×${d.height}×${t}`;
     case 'chs': return `CHS ⌀${d.diameter}×${t}`;
     case 'l_angle': return `Angle ${d.leg1}×${d.leg2}×${t}`;

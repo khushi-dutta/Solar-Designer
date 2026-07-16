@@ -211,7 +211,7 @@ export function generateUnifiedProjectBOM(store: any): BOMItem[] {
       capacityKw: primaryInverterSpec?.capacityKw || systemKw,
       maxInputVoltage: primaryInverterSpec?.maxInputVoltage || 1000,
       mpptCount: primaryInverterSpec?.mpptCount || 2,
-      phase: (primaryInverterSpec?.phase === '3-Phase' || primaryInverterSpec?.phase === 'TRIPLE' || String(primaryInverterSpec?.phase).includes('3')) ? 'Three' : 'Single'
+      phase: /three|triple|3/i.test(String(primaryInverterSpec?.phase ?? '')) ? 'Three' : 'Single'
     };
     
     const sldConfig = generateSLDConfiguration(systemKw, totalModules, panelSpecs, invSpecs);
