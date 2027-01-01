@@ -2,9 +2,15 @@
 // Energy Calculation Panel
 // =============================================================================
 
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Info } from 'lucide-react';
-import { useDesignStore, MODULE_DATABASE, INVERTER_DATABASE } from '../store/designStore';
+import {
+  useDesignStore,
+  MODULE_DATABASE,
+  getEffectiveInverters,
+  getInverterUnitCount,
+  getTotalInverterCapacityKw,
+} from '../store/designStore';
 import { aggregateSystemYield, energyOptionsToYield } from '../engine/SystemYield';
 import { computeSiteHorizonProfile } from '../engine/HorizonProfileEngine';
 import { computeExceedance } from '../engine/YieldUncertainty';
@@ -30,15 +36,16 @@ export default function EnergyCalculationPanel() {
 
   // Count modules
   const moduleCount = subArrays.reduce((sum, sa) => sum + sa.modules.length, 0);
-  const inverterCount = inverters.length;
+  const effectiveInverters = useMemo(
+    () => getEffectiveInverters(inverters, subArrays, store.projectConfig),
+    [inverters, subArrays, store.projectConfig],
+  );
+  const inverterCount = getInverterUnitCount(effectiveInverters);
   const optimizerCount = 0; // TODO: Add optimizer tracking
 
   // Total inverter AC capacity (kW) across all placed inverters — drives the
   // clipping model in the yield engine.
-  const totalInverterAcKw = inverters.reduce((sum, inv) => {
-    const spec = INVERTER_DATABASE.find(s => s.id === inv.inverterSpecId);
-    return spec ? sum + spec.capacityKw * (inv.quantity || 1) : sum;
-  }, 0);
+  const totalInverterAcKw = getTotalInverterCapacityKw(effectiveInverters);
 
   const handleCalculate = () => {
     if (moduleCount === 0) return;

@@ -5,10 +5,16 @@
 // =============================================================================
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { useDesignStore } from '../store/designStore';
+import { useDesignStore, MODULE_DATABASE } from '../store/designStore';
 import { calculateThunderstormUplift, type ThunderstormSimulationResult } from '../engine/ThunderstormAeroEngine';
 import { resolveMountingConfig } from '../engine/MountingStructureEngine';
 import { Wind, CloudRain, AlertTriangle, ShieldCheck, Zap, RefreshCw, Play, Pause, Anchor } from 'lucide-react';
+
+/** Module rows up the slope of one table, by structure type — sets slope length. */
+const SLOPE_ROWS_BY_TYPE: Record<string, number> = {
+  fixed_tilt_double: 2, east_west: 2, sat_single_axis: 2,
+  fixed_tilt_single: 1, flush_roof: 1, elevated_roof: 1, ballasted_roof: 1,
+};
 
 interface ThunderstormSimulationModalProps {
   onClose: () => void;
@@ -17,10 +23,6 @@ interface ThunderstormSimulationModalProps {
 export const ThunderstormSimulationModal: React.FC<ThunderstormSimulationModalProps> = ({ onClose }) => {
   const store = useDesignStore();
   const sim = store.thunderstormSim;
-
-  // Custom local anchor capacity adjustment for experimentation
-  const [numAnchors, setNumAnchors] = useState<number>(4);
-  const [pulloutKN, setPulloutKN] = useState<number>(4.5);
 
   // Derive representative array properties from store using the canonical config resolver
   const arrayStats = useMemo(() => {
@@ -34,15 +36,38 @@ export const ThunderstormSimulationModal: React.FC<ThunderstormSimulationModalPr
     const tableAreaM2 = Math.max(12, modulesCount * 2.2);
     const deadWeightKN = Math.max(2.5, modulesCount * 0.25);
     const heightM = (roof?.baseHeight || 0) + (roof?.height || 3) + (mc?.groundClearanceM || 0.2);
+
+    // Slope length of the panel plane: module rows up the slope x module height.
+    const spec = MODULE_DATABASE.find(m => m.id === subArray?.moduleSpecId) || MODULE_DATABASE[0];
+    const modSlopeM = (subArray?.orientation === 'landscape' ? spec?.widthMm : spec?.lengthMm) ?? 2100;
+    const slopeLengthM = (SLOPE_ROWS_BY_TYPE[structureType] ?? 1) * (modSlopeM / 1000);
+
+    // Anchorage must scale with the array it holds down, otherwise V_crit
+    // collapses as modules are added. Legs sit on frames spaced legSpacingM
+    // along the table width, with a front and rear leg per frame.
+    const legSpacingM = mc?.legSpacingM || 2;
+    const tableWidthM = tableAreaM2 / Math.max(0.5, slopeLengthM);
+    const frames = Math.ceil(tableWidthM / legSpacingM) + 1;
+    const derivedAnchors = Math.max(4, 2 * frames);
+
     return {
       structureType,
       tilt,
       tableAreaM2,
       deadWeightKN,
       heightM,
+      slopeLengthM,
+      derivedAnchors,
       terrainCategory: terrainCategory as 1 | 2 | 3 | 4,
     };
   }, [store.subArrays, store.roofs, store.locationData]);
+
+  // Anchor count/capacity are overridable for experimentation, but they start
+  // from the array's own derived anchorage rather than a fixed guess.
+  const [anchorOverride, setAnchorOverride] = useState<number | null>(null);
+  const [pulloutKN, setPulloutKN] = useState<number>(4.5);
+  const numAnchors = anchorOverride ?? arrayStats.derivedAnchors;
+  const setNumAnchors = setAnchorOverride;
 
   // Perform full calculations
   const result: ThunderstormSimulationResult = useMemo(() => {
@@ -57,6 +82,7 @@ export const ThunderstormSimulationModal: React.FC<ThunderstormSimulationModalPr
       anchorPulloutCapacityKN: pulloutKN,
       heightAboveGroundM: arrayStats.heightM,
       terrainCategory: arrayStats.terrainCategory,
+      panelSlopeLengthM: arrayStats.slopeLengthM,
     });
   }, [sim.windSpeedMs, sim.rainfallRateMmHr, arrayStats, numAnchors, pulloutKN]);
 
@@ -179,7 +205,7 @@ export const ThunderstormSimulationModal: React.FC<ThunderstormSimulationModalPr
       }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <span style={{ fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px', color: '#f8fafc' }}>
-            {isDetached ? 'CRITICAL DETACHMENT ALERT' : isWarning ? 'HIGH UPLIFT VIBRATION WARNING' : 'STRUCTURE SAFE & ANCHORED'}
+            {isDetached ? 'CRITICAL STRUCTURAL FAILURE — BROKEN & BUCKLED' : isWarning ? 'HIGH UPLIFT VIBRATION WARNING' : 'STRUCTURE SAFE & ANCHORED'}
           </span>
           <span style={{
             fontSize: 11,
@@ -224,12 +250,12 @@ export const ThunderstormSimulationModal: React.FC<ThunderstormSimulationModalPr
           borderRadius: 10,
           padding: 10,
         }}>
-          <div style={{ fontSize: 11, color: '#94a3b8' }}>Hold-Down vs Uplift</div>
+          <div style={{ fontSize: 11, color: '#94a3b8' }}>Hold-Down vs Uplift (0.9·DL − 1.5·WL↑)</div>
           <div style={{ fontSize: 18, fontWeight: 700, color: isDetached ? '#ef4444' : '#4ade80', marginTop: 2 }}>
-            {result.totalHoldDownResistanceKN.toFixed(1)} / {result.upliftForceKN.toFixed(1)} <span style={{ fontSize: 12, fontWeight: 500 }}>kN</span>
+            {result.totalHoldDownResistanceKN.toFixed(1)} / {result.designUpliftKN.toFixed(1)} <span style={{ fontSize: 12, fontWeight: 500 }}>kN</span>
           </div>
           <div style={{ fontSize: 11, color: '#64748b' }}>
-            Margin: {(result.totalHoldDownResistanceKN - result.upliftForceKN).toFixed(1)} kN
+            Margin: {result.remainingCapacityKN.toFixed(1)} kN
           </div>
         </div>
       </div>
@@ -385,8 +411,12 @@ export const ThunderstormSimulationModal: React.FC<ThunderstormSimulationModalPr
           <span style={{ color: '#e2e8f0', fontWeight: 600 }}>{result.designPressureKPa.toFixed(2)} kPa ({result.designPressurePzPa.toFixed(0)} Pa)</span>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '4px 0', borderBottom: '1px solid #1e293b' }}>
-          <span style={{ color: '#94a3b8' }}>Net Uplift Suction (Cp={result.netPressureCoeffCp.toFixed(2)})</span>
+          <span style={{ color: '#94a3b8' }}>Net Uplift Suction (Cp={result.netPressureCoeffCp.toFixed(2)}, ⊥ panel)</span>
           <span style={{ color: '#ef4444', fontWeight: 600 }}>{result.upliftForceKN.toFixed(2)} kN</span>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '4px 0', borderBottom: '1px solid #1e293b' }}>
+          <span style={{ color: '#94a3b8' }}>Factored Vertical Uplift (1.5 × WL↑ · cos θ)</span>
+          <span style={{ color: '#ef4444', fontWeight: 600 }}>−{result.designUpliftKN.toFixed(2)} kN</span>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '4px 0', borderBottom: '1px solid #1e293b' }}>
           <span style={{ color: '#94a3b8' }}>Downwind Drag Shear</span>
@@ -401,8 +431,12 @@ export const ThunderstormSimulationModal: React.FC<ThunderstormSimulationModalPr
           <span style={{ color: '#4ade80', fontWeight: 600 }}>+{result.totalAnchorCapacityKN.toFixed(2)} kN</span>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '4px 0' }}>
-          <span style={{ color: '#38bdf8' }}>Rain / Ponding Water Weight</span>
-          <span style={{ color: '#38bdf8', fontWeight: 600 }}>+{result.rainWaterLoadKN.toFixed(2)} kN ({result.rainAccumulationMm.toFixed(1)} mm)</span>
+          <span style={{ color: '#38bdf8' }}>Rain Runoff Film (gravity case only)</span>
+          <span style={{ color: '#38bdf8', fontWeight: 600 }}>{result.rainWaterLoadKN.toFixed(2)} kN ({result.rainAccumulationMm.toFixed(2)} mm)</span>
+        </div>
+        <div style={{ fontSize: 10, color: '#64748b', paddingTop: 6, lineHeight: 1.5 }}>
+          Runoff is a transient live load — the storm sheds and strips it — so it is
+          excluded from uplift resistance and does not raise V<sub>crit</sub>.
         </div>
       </div>
 

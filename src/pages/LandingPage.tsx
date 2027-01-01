@@ -262,8 +262,8 @@ export default function LandingPage() {
           </div>
 
           <div className="lp-nav-actions">
-            <button className="lp-btn-ghost" onClick={() => navigate('/studio')}>Log in</button>
-            <button className="lp-btn-dark" onClick={() => navigate('/studio')}>
+            <button className="lp-btn-ghost" onClick={() => navigate('/crm')}>Log in</button>
+            <button className="lp-btn-dark" onClick={() => navigate('/crm')}>
               <span>Start designing free</span>
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M6 12L10 8L6 4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
             </button>
@@ -374,7 +374,7 @@ export default function LandingPage() {
                 ))}
               </ol>
 
-              <button className="lp-btn-dark lp-btn-dark--lg" onClick={() => navigate('/studio')}>
+              <button className="lp-btn-dark lp-btn-dark--lg" onClick={() => navigate('/crm')}>
                 <span>Start designing free in browser</span>
                 <svg width="18" height="18" viewBox="0 0 16 16" fill="none"><path d="M6 12L10 8L6 4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
               </button>
@@ -429,7 +429,7 @@ export default function LandingPage() {
                       <h4 className="lp-sheet-title">{WHY_ITEMS[activeWhy].title}</h4>
                       <p className="lp-sheet-desc">{WHY_ITEMS[activeWhy].desc}</p>
                       
-                      <button className="lp-sheet-action" onClick={() => navigate('/studio')}>
+                      <button className="lp-sheet-action" onClick={() => navigate('/crm')}>
                         <span>Launch Mobile View</span>
                         <span>→</span>
                       </button>
@@ -486,7 +486,7 @@ export default function LandingPage() {
                     <span className="lp-stage-tag" style={{ color: currentFeat.accent }}>
                       {currentFeat.tag}
                     </span>
-                    <button className="lp-stage-try-btn" onClick={() => navigate('/studio')}>
+                    <button className="lp-stage-try-btn" onClick={() => navigate('/crm')}>
                       <span>Try feature</span>
                       <span>→</span>
                     </button>
@@ -753,7 +753,7 @@ export default function LandingPage() {
                     )}
                   </div>
 
-                  <button className="lp-mobile-feat-btn" onClick={() => navigate('/studio')} style={{ border: `1px solid ${feat.accent}`, color: feat.accent }}>
+                  <button className="lp-mobile-feat-btn" onClick={() => navigate('/crm')} style={{ border: `1px solid ${feat.accent}`, color: feat.accent }}>
                     <span>Try {feat.tag.toLowerCase()}</span>
                     <span>→</span>
                   </button>
@@ -977,7 +977,7 @@ export default function LandingPage() {
             </p>
 
 
-            <button className="lp-testi-cta-btn" onClick={() => navigate('/studio')}>
+            <button className="lp-testi-cta-btn" onClick={() => navigate('/crm')}>
               <span>Read Success Stories</span>
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
                 <path d="M9 12L13 8L9 4" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/>
@@ -1031,7 +1031,7 @@ export default function LandingPage() {
             </p>
 
             <div className="lp-cta-btn-row">
-              <button className="lp-btn-dark lp-btn-dark--xl" onClick={() => navigate('/studio')}>
+              <button className="lp-btn-dark lp-btn-dark--xl" onClick={() => navigate('/crm')}>
                 <span>Open XE Solar Free</span>
                 <svg width="20" height="20" viewBox="0 0 16 16" fill="none"><path d="M6 12L10 8L6 4" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/></svg>
               </button>

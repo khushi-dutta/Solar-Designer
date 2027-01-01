@@ -4,7 +4,7 @@
 // A lightweight 2D CAD editor built on Konva. It can:
 //   • import a .dxf file (drag-drop or picker) via DxfReader
 //   • pull the current solar design in as an editable drawing
-//   • draw / edit LINE, CIRCLE, POLYLINE and TEXT entities on layers
+//   • draw / edit LINE, CIRCLE, POLYLINE, TEXT, ARC entities on layers
 //   • select, move and delete entities; pan and zoom the sheet
 //   • export the edited drawing back to a .dxf file
 //
@@ -13,7 +13,7 @@
 // =============================================================================
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Stage, Layer, Line, Circle, Arc, Text, Rect } from 'react-konva';
+import { Stage, Layer, Line, Circle, Arc, Text, Rect, Ellipse } from 'react-konva';
 import type Konva from 'konva';
 import {
   Upload, Download, MousePointer2, Minus, Circle as CircleIcon,
@@ -24,7 +24,7 @@ import { serializeCad } from '../engine/CadDxfSerialize';
 import { exportLayoutDxf } from '../engine/LayoutDxfExport';
 import { useDesignStore, MODULE_DATABASE } from '../store/designStore';
 
-type CadTool = 'select' | 'pan' | 'line' | 'circle' | 'polyline' | 'text';
+type CadTool = 'select' | 'pan' | 'line' | 'circle' | 'polyline' | 'text' | 'arc';
 
 // AutoCAD Color Index → hex (indices 1-9, the common set). Falls back to grey.
 const ACI: Record<number, string> = {
@@ -43,7 +43,9 @@ export default function CADEditorView() {
   const [layers, setLayers] = useState<CadLayer[]>([{ name: '0', color: 7 }]);
   const [tool, setTool] = useState<CadTool>('select');
   const [activeLayer, setActiveLayer] = useState('0');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  
+  // Selection can now hold multiple IDs
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [fileName, setFileName] = useState<string>('drawing.dxf');
 
   // View transform: world → screen.  screen = world * scale + pan (Y flipped).
@@ -53,8 +55,14 @@ export default function CADEditorView() {
   // In-progress drawing state.
   const [draft, setDraft] = useState<Pt[]>([]);
   const [cursor, setCursor] = useState<Pt | null>(null);
-  const dragRef = useRef<{ id: string; start: Pt; orig: CadEntity } | null>(null);
+  const [snapPt, setSnapPt] = useState<Pt | null>(null);
+  
+  const dragRef = useRef<{ ids: string[]; start: Pt; origs: Map<string, CadEntity> } | null>(null);
   const panRef = useRef<{ sx: number; sy: number; px: number; py: number } | null>(null);
+  const boxSelectRef = useRef<{ startX: number; startY: number; curX: number; curY: number } | null>(null);
+
+  // Inline text editing state
+  const [editingText, setEditingText] = useState<{ id: string; value: string; pos: { x: number; y: number } } | null>(null);
 
   // ── Coordinate mapping ─────────────────────────────────────────────────────
   const toScreen = useCallback((p: Pt) => ({ x: p.x * scale + pan.x, y: -p.y * scale + pan.y }), [scale, pan]);
@@ -93,7 +101,7 @@ export default function CADEditorView() {
     setEntities(doc.entities);
     setLayers(layerList);
     setActiveLayer(layerList[0]?.name ?? '0');
-    setSelectedId(null);
+    setSelectedIds(new Set());
     setFileName(name.replace(/\.dxf$/i, '') + '.dxf');
     // Defer fit until state + size are settled.
     setTimeout(() => fitToView(doc.entities), 0);
@@ -117,8 +125,6 @@ export default function CADEditorView() {
     reader.readAsText(f);
   }, [loadDxfText]);
 
-  // ── Consume a DXF seeded from elsewhere (e.g. a generated fabrication set) ───
-  // Warn before replacing an existing drawing so unsaved edits aren't clobbered.
   const entityCountRef = useRef(0);
   entityCountRef.current = entities.length;
   useEffect(() => {
@@ -130,7 +136,6 @@ export default function CADEditorView() {
     store.consumeCadSeed();
   }, [store.cadSeedDxf, loadDxfText, store]);
 
-  // ── Load the current solar design as an editable drawing ────────────────────
   const loadCurrentDesign = useCallback(() => {
     const projectName = (store.projectConfig as any)?.name as string | undefined;
     const dxf = exportLayoutDxf(store, {
@@ -152,7 +157,35 @@ export default function CADEditorView() {
     URL.revokeObjectURL(url);
   }, [entities, layers, fileName]);
 
-  // ── Hit testing (screen-space distance) ─────────────────────────────────────
+  // ── Object Snapping (OSNAP) ─────────────────────────────────────────────────
+  const getSnapPoint = useCallback((w: Pt): Pt | null => {
+    if (tool === 'select' || tool === 'pan' || tool === 'text') return null;
+    let bestPt: Pt | null = null;
+    let bestDist = Infinity;
+    const snapRadius = 15 / scale; // 15px in world space
+
+    const check = (pt: Pt) => {
+      const d = Math.hypot(pt.x - w.x, pt.y - w.y);
+      if (d < snapRadius && d < bestDist) {
+        bestDist = d;
+        bestPt = pt;
+      }
+    };
+
+    for (const e of entities) {
+      if (e.type === 'line') {
+        check(e.a); check(e.b);
+        check({ x: (e.a.x + e.b.x)/2, y: (e.a.y + e.b.y)/2 });
+      } else if (e.type === 'polyline') {
+        for (const p of e.points) check(p);
+      } else if (e.type === 'circle' || e.type === 'arc' || e.type === 'ellipse') {
+        check(e.center);
+      }
+    }
+    return bestPt;
+  }, [entities, scale, tool]);
+
+  // ── Hit testing ─────────────────────────────────────────────────────────────
   const hitTest = useCallback((sw: Pt): string | null => {
     const tol = 8; // px
     const distToSeg = (p: Pt, a: Pt, b: Pt) => {
@@ -162,6 +195,7 @@ export default function CADEditorView() {
       t = Math.max(0, Math.min(1, t));
       return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
     };
+    
     // Iterate back-to-front so topmost wins.
     for (let i = entities.length - 1; i >= 0; i--) {
       const e = entities[i];
@@ -175,13 +209,49 @@ export default function CADEditorView() {
         const c = toScreen(e.center);
         const r = e.radius * scale;
         if (Math.abs(Math.hypot(sw.x - c.x, sw.y - c.y) - r) <= tol) return e.id;
-      } else if (e.type === 'text' || e.type === 'point') {
+      } else if (e.type === 'ellipse') {
+        const c = toScreen(e.center);
+        // Simple bounding radius check for hit testing ellipses
+        const r = Math.hypot(e.majorAxis.x, e.majorAxis.y) * scale;
+        if (Math.abs(Math.hypot(sw.x - c.x, sw.y - c.y) - r) <= tol) return e.id;
+      } else if (e.type === 'text') {
         const c = toScreen(e.pos);
-        if (Math.hypot(sw.x - c.x, sw.y - c.y) <= Math.max(tol, (e.type === 'text' ? e.height * scale : 4))) return e.id;
+        const fs = Math.max(6, e.height * scale);
+        // Bounding box hit test for text
+        const w = Math.max(fs * 2, e.value.length * fs * 0.6);
+        const h = fs * (e.value.split('\n').length);
+        let left = c.x;
+        if (e.align === 'center') left -= w / 2;
+        else if (e.align === 'right') left -= w;
+        const top = c.y - fs;
+        
+        if (sw.x >= left && sw.x <= left + w && sw.y >= top && sw.y <= top + h) return e.id;
+      } else if (e.type === 'point') {
+        const c = toScreen(e.pos);
+        if (Math.hypot(sw.x - c.x, sw.y - c.y) <= Math.max(tol, 4)) return e.id;
       }
     }
     return null;
   }, [entities, toScreen, scale]);
+
+  const hitTestBox = useCallback((box: {minX: number, minY: number, maxX: number, maxY: number}): string[] => {
+    const hits: string[] = [];
+    const inBox = (p: Pt) => p.x >= box.minX && p.x <= box.maxX && p.y >= box.minY && p.y <= box.maxY;
+    
+    for (const e of entities) {
+      if (e.type === 'line') {
+        if (inBox(toScreen(e.a)) && inBox(toScreen(e.b))) hits.push(e.id);
+      } else if (e.type === 'circle' || e.type === 'arc' || e.type === 'ellipse') {
+        if (inBox(toScreen(e.center))) hits.push(e.id);
+      } else if (e.type === 'polyline') {
+        if (e.points.every(p => inBox(toScreen(p)))) hits.push(e.id);
+      } else if (e.type === 'text' || e.type === 'point') {
+        if (inBox(toScreen(e.pos))) hits.push(e.id);
+      }
+    }
+    return hits;
+  }, [entities, toScreen]);
+
 
   // ── Entity mutation helpers ─────────────────────────────────────────────────
   const updateEntity = useCallback((id: string, patch: Partial<CadEntity>) => {
@@ -193,28 +263,31 @@ export default function CADEditorView() {
     switch (e.type) {
       case 'line': return { ...e, a: mv(e.a), b: mv(e.b) };
       case 'circle': case 'arc': return { ...e, center: mv(e.center) };
+      case 'ellipse': return { ...e, center: mv(e.center) };
       case 'polyline': return { ...e, points: e.points.map(mv) };
       case 'text': case 'point': return { ...e, pos: mv(e.pos) };
     }
   };
 
   const deleteSelected = useCallback(() => {
-    if (!selectedId) return;
-    setEntities(es => es.filter(e => e.id !== selectedId));
-    setSelectedId(null);
-  }, [selectedId]);
+    if (selectedIds.size === 0) return;
+    setEntities(es => es.filter(e => !selectedIds.has(e.id)));
+    setSelectedIds(new Set());
+    setEditingText(null);
+  }, [selectedIds]);
 
   // ── Keyboard: delete, escape, tool hotkeys ──────────────────────────────────
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.tagName === 'INPUT' || (e.target as HTMLElement)?.tagName === 'TEXTAREA') return;
       if (e.key === 'Delete' || e.key === 'Backspace') { deleteSelected(); }
-      else if (e.key === 'Escape') { setDraft([]); setSelectedId(null); setTool('select'); }
+      else if (e.key === 'Escape') { setDraft([]); setSelectedIds(new Set()); setTool('select'); setEditingText(null); }
       else if (e.key === 'v') setTool('select');
       else if (e.key === 'l') setTool('line');
       else if (e.key === 'c') setTool('circle');
       else if (e.key === 'p') setTool('polyline');
       else if (e.key === 't') setTool('text');
+      else if (e.key === 'a') setTool('arc');
       else if (e.key === 'h') setTool('pan');
     };
     window.addEventListener('keydown', onKey);
@@ -235,7 +308,12 @@ export default function CADEditorView() {
     const wy = -(ptr.y - pan.y) / scale;
     setScale(newScale);
     setPan({ x: ptr.x - wx * newScale, y: ptr.y + wy * newScale });
-  }, [scale, pan]);
+    
+    // update text editing overlay position if open
+    if (editingText) {
+      setEditingText(prev => prev ? { ...prev } : null); // Trigger re-render to reposition
+    }
+  }, [scale, pan, editingText]);
 
   // ── Pointer interactions ────────────────────────────────────────────────────
   const stagePtr = (e: Konva.KonvaEventObject<any>): Pt | null => {
@@ -244,9 +322,13 @@ export default function CADEditorView() {
   };
 
   const onMouseDown = useCallback((e: Konva.KonvaEventObject<MouseEvent>) => {
+    if (editingText) {
+      setEditingText(null); // Click anywhere to close text editor
+    }
+
     const sp = stagePtr(e);
     if (!sp) return;
-    const w = toWorld(sp);
+    const w = snapPt || toWorld(sp);
 
     if (tool === 'pan' || e.evt.button === 1) {
       panRef.current = { sx: sp.x, sy: sp.y, px: pan.x, py: pan.y };
@@ -254,24 +336,38 @@ export default function CADEditorView() {
     }
     if (tool === 'select') {
       const id = hitTest(sp);
-      setSelectedId(id);
       if (id) {
-        const orig = entities.find(x => x.id === id)!;
-        dragRef.current = { id, start: w, orig };
+        let newSelection = new Set(selectedIds);
+        if (e.evt.shiftKey) {
+          if (newSelection.has(id)) newSelection.delete(id);
+          else newSelection.add(id);
+        } else {
+          if (!newSelection.has(id)) newSelection = new Set([id]);
+        }
+        setSelectedIds(newSelection);
+        
+        const origs = new Map();
+        newSelection.forEach(sid => origs.set(sid, entities.find(x => x.id === sid)!));
+        dragRef.current = { ids: Array.from(newSelection), start: w, origs };
       } else {
-        // Empty click starts a pan.
-        panRef.current = { sx: sp.x, sy: sp.y, px: pan.x, py: pan.y };
+        if (!e.evt.shiftKey) setSelectedIds(new Set());
+        // Start box selection
+        boxSelectRef.current = { startX: sp.x, startY: sp.y, curX: sp.x, curY: sp.y };
       }
       return;
     }
-    if (tool === 'line' || tool === 'circle') {
+    if (tool === 'line' || tool === 'circle' || tool === 'arc') {
       if (draft.length === 0) setDraft([w]);
       else {
         if (tool === 'line') {
           setEntities(es => [...es, { type: 'line', id: cadNextId('line'), layer: activeLayer, a: draft[0], b: w }]);
-        } else {
+        } else if (tool === 'circle') {
           const r = Math.hypot(w.x - draft[0].x, w.y - draft[0].y);
           setEntities(es => [...es, { type: 'circle', id: cadNextId('circle'), layer: activeLayer, center: draft[0], radius: r }]);
+        } else if (tool === 'arc') {
+          const r = Math.hypot(w.x - draft[0].x, w.y - draft[0].y);
+          // Default start 0 end 180 for simple arc drawing. User can edit properties.
+          setEntities(es => [...es, { type: 'arc', id: cadNextId('arc'), layer: activeLayer, center: draft[0], radius: r, startAngle: 0, endAngle: 180 }]);
         }
         setDraft([]);
       }
@@ -282,55 +378,98 @@ export default function CADEditorView() {
       return;
     }
     if (tool === 'text') {
-      const value = window.prompt('Text:', '');
-      if (value) {
-        const h = 12 / scale; // ~12px tall on screen
-        setEntities(es => [...es, { type: 'text', id: cadNextId('text'), layer: activeLayer, pos: w, height: h, value, align: 'left' }]);
-      }
+      const h = 12 / scale;
+      const newText: CadEntity = { type: 'text', id: cadNextId('text'), layer: activeLayer, pos: w, height: h, value: 'Text', align: 'left' };
+      setEntities(es => [...es, newText]);
+      setEditingText({ id: newText.id, value: 'Text', pos: toScreen(w) });
       setTool('select');
+      setSelectedIds(new Set([newText.id]));
       return;
     }
-  }, [tool, toWorld, hitTest, entities, draft, activeLayer, pan, scale]);
+  }, [tool, toWorld, hitTest, entities, draft, activeLayer, pan, scale, snapPt, selectedIds, editingText, toScreen]);
 
   const onMouseMove = useCallback((e: Konva.KonvaEventObject<MouseEvent>) => {
     const sp = stagePtr(e);
     if (!sp) return;
+    
+    setSnapPt(getSnapPoint(toWorld(sp)));
     setCursor(toWorld(sp));
 
     if (panRef.current) {
       setPan({ x: panRef.current.px + (sp.x - panRef.current.sx), y: panRef.current.py + (sp.y - panRef.current.sy) });
       return;
     }
+    if (boxSelectRef.current) {
+      boxSelectRef.current.curX = sp.x;
+      boxSelectRef.current.curY = sp.y;
+      
+      const b = boxSelectRef.current;
+      const minX = Math.min(b.startX, b.curX);
+      const maxX = Math.max(b.startX, b.curX);
+      const minY = Math.min(b.startY, b.curY);
+      const maxY = Math.max(b.startY, b.curY);
+      
+      const hits = hitTestBox({ minX, minY, maxX, maxY });
+      
+      let newSelection = new Set<string>();
+      if (e.evt.shiftKey) newSelection = new Set(selectedIds);
+      hits.forEach(h => newSelection.add(h));
+      setSelectedIds(newSelection);
+      return;
+    }
     if (dragRef.current) {
-      const w = toWorld(sp);
+      const w = snapPt || toWorld(sp);
       const dx = w.x - dragRef.current.start.x;
       const dy = w.y - dragRef.current.start.y;
-      const moved = translateEntity(dragRef.current.orig, dx, dy);
-      setEntities(es => es.map(x => (x.id === dragRef.current!.id ? moved : x)));
+      
+      setEntities(es => es.map(x => {
+        if (dragRef.current!.origs.has(x.id)) {
+          return translateEntity(dragRef.current!.origs.get(x.id)!, dx, dy);
+        }
+        return x;
+      }));
+      
+      if (editingText) setEditingText(null);
     }
-  }, [toWorld]);
+  }, [toWorld, getSnapPoint, hitTestBox, selectedIds, snapPt, editingText]);
 
   const onMouseUp = useCallback(() => {
     panRef.current = null;
     dragRef.current = null;
+    boxSelectRef.current = null;
   }, []);
 
-  const onDblClick = useCallback(() => {
+  const onDblClick = useCallback((e: Konva.KonvaEventObject<MouseEvent>) => {
     // Finish an open polyline on double-click.
     if (tool === 'polyline' && draft.length >= 2) {
       setEntities(es => [...es, { type: 'polyline', id: cadNextId('pline'), layer: activeLayer, points: draft, closed: false }]);
       setDraft([]);
     }
-  }, [tool, draft, activeLayer]);
+    
+    // Double click to edit text
+    if (tool === 'select') {
+      const sp = stagePtr(e);
+      if (sp) {
+        const id = hitTest(sp);
+        if (id) {
+          const entity = entities.find(x => x.id === id);
+          if (entity && entity.type === 'text') {
+            setEditingText({ id: entity.id, value: entity.value, pos: toScreen(entity.pos) });
+          }
+        }
+      }
+    }
+  }, [tool, draft, activeLayer, entities, hitTest, toScreen]);
 
   // ── Selected entity summary (for the properties panel) ──────────────────────
-  const selected = useMemo(() => entities.find(e => e.id === selectedId) || null, [entities, selectedId]);
+  const selected = useMemo(() => {
+    if (selectedIds.size === 1) return entities.find(e => e.id === Array.from(selectedIds)[0]) || null;
+    return null;
+  }, [entities, selectedIds]);
 
   // ── Background grid lines (world-aligned, adaptive spacing) ──────────────────
   const grid = useMemo(() => {
     const lines: { pts: number[]; major: boolean }[] = [];
-    // Choose a spacing that is ~40-120px on screen. Guard against a degenerate
-    // scale (0 / NaN / negative) that would make these loops never terminate.
     const s = isFinite(scale) && scale > 1e-6 ? scale : 20;
     let step = 1, guard = 0;
     while (step * s < 40 && guard++ < 40) step *= 10;
@@ -355,7 +494,7 @@ export default function CADEditorView() {
   // ── Render one entity ───────────────────────────────────────────────────────
   const layerColor = (name: string) => layers.find(l => l.name === name)?.color ?? 7;
   const renderEntity = (e: CadEntity) => {
-    const sel = e.id === selectedId;
+    const sel = selectedIds.has(e.id);
     const color = sel ? '#f59e0b' : aciHex(e.color, layerColor(e.layer));
     const sw = sel ? 2 : 1.2;
     switch (e.type) {
@@ -373,17 +512,29 @@ export default function CADEditorView() {
       }
       case 'arc': {
         const c = toScreen(e.center);
-        // Konva Arc: rotation = start angle (CW from +X in screen space); our Y is flipped.
         const rot = -e.endAngle;
         const sweep = ((e.endAngle - e.startAngle) % 360 + 360) % 360;
         return <Arc key={e.id} x={c.x} y={c.y} innerRadius={e.radius * scale} outerRadius={e.radius * scale}
           angle={sweep} rotation={rot} stroke={color} strokeWidth={sw} />;
       }
+      case 'ellipse': {
+        const c = toScreen(e.center);
+        const majorPx = Math.hypot(e.majorAxis.x, e.majorAxis.y) * scale;
+        const minorPx = majorPx * e.ratio;
+        // Konva Ellipse expects radiusX, radiusY and rotation.
+        const rot = -Math.atan2(e.majorAxis.y, e.majorAxis.x) * 180 / Math.PI;
+        return <Ellipse key={e.id} x={c.x} y={c.y} radiusX={majorPx} radiusY={minorPx} rotation={rot} stroke={color} strokeWidth={sw} />;
+      }
       case 'text': {
+        // If currently editing this text, don't draw it on canvas to prevent double text
+        if (editingText?.id === e.id) return null;
         const p = toScreen(e.pos);
         const fs = Math.max(6, e.height * scale);
-        return <Text key={e.id} x={e.align === 'center' ? p.x - (e.value.length * fs * 0.3) : p.x}
-          y={p.y - fs} text={e.value} fontSize={fs} fill={color} />;
+        // Better alignment logic
+        let offsetX = 0;
+        if (e.align === 'center') offsetX = (e.value.length * fs * 0.3); // Approximation, true measurement needs canvas ctx
+        if (e.align === 'right') offsetX = (e.value.length * fs * 0.6);
+        return <Text key={e.id} x={p.x - offsetX} y={p.y - fs} text={e.value} fontSize={fs} fill={color} />;
       }
       case 'point': {
         const p = toScreen(e.pos);
@@ -394,21 +545,29 @@ export default function CADEditorView() {
 
   // Preview of the in-progress draft.
   const draftPreview = () => {
-    if (draft.length === 0 || !cursor) return null;
+    const activeCursor = snapPt || cursor;
+    if (draft.length === 0 || !activeCursor) return null;
     if (tool === 'line') {
-      const a = toScreen(draft[0]), b = toScreen(cursor);
+      const a = toScreen(draft[0]), b = toScreen(activeCursor);
       return <Line points={[a.x, a.y, b.x, b.y]} stroke="#f59e0b" strokeWidth={1} dash={[4, 4]} />;
     }
-    if (tool === 'circle') {
+    if (tool === 'circle' || tool === 'arc') {
       const c = toScreen(draft[0]);
-      const r = Math.hypot(cursor.x - draft[0].x, cursor.y - draft[0].y) * scale;
+      const r = Math.hypot(activeCursor.x - draft[0].x, activeCursor.y - draft[0].y) * scale;
       return <Circle x={c.x} y={c.y} radius={r} stroke="#f59e0b" strokeWidth={1} dash={[4, 4]} />;
     }
     if (tool === 'polyline') {
-      const pts = [...draft, cursor].flatMap(p => { const s = toScreen(p); return [s.x, s.y]; });
+      const pts = [...draft, activeCursor].flatMap(p => { const s = toScreen(p); return [s.x, s.y]; });
       return <Line points={pts} stroke="#f59e0b" strokeWidth={1} dash={[4, 4]} />;
     }
     return null;
+  };
+
+  // Box Selection overlay
+  const renderBoxSelect = () => {
+    if (!boxSelectRef.current) return null;
+    const { startX, startY, curX, curY } = boxSelectRef.current;
+    return <Rect x={Math.min(startX, curX)} y={Math.min(startY, curY)} width={Math.abs(curX - startX)} height={Math.abs(curY - startY)} fill="rgba(37, 99, 235, 0.2)" stroke="#2563eb" strokeWidth={1} />;
   };
 
   const tools: { id: CadTool; icon: JSX.Element; label: string }[] = [
@@ -417,6 +576,7 @@ export default function CADEditorView() {
     { id: 'line', icon: <Minus size={16} />, label: 'Line (L)' },
     { id: 'polyline', icon: <Spline size={16} />, label: 'Polyline (P)' },
     { id: 'circle', icon: <CircleIcon size={16} />, label: 'Circle (C)' },
+    { id: 'arc', icon: <CircleIcon size={16} style={{clipPath: 'polygon(0 0, 100% 0, 100% 50%, 0 50%)'}} />, label: 'Arc (A)' },
     { id: 'text', icon: <TypeIcon size={16} />, label: 'Text (T)' },
   ];
 
@@ -433,7 +593,7 @@ export default function CADEditorView() {
           </button>
         ))}
         <div style={{ height: 1, background: '#1f2937', margin: '4px 0' }} />
-        <button title="Delete (Del)" onClick={deleteSelected} disabled={!selectedId} style={railBtn(false, !selectedId)}>
+        <button title="Delete (Del)" onClick={deleteSelected} disabled={selectedIds.size === 0} style={railBtn(false, selectedIds.size === 0)}>
           <Trash2 size={16} />
         </button>
         <button title="Fit to view" onClick={() => fitToView()} style={railBtn(false)}>
@@ -456,8 +616,64 @@ export default function CADEditorView() {
           <Layer>
             {entities.map(renderEntity)}
             {draftPreview()}
+            {renderBoxSelect()}
+            {snapPt && <Circle x={toScreen(snapPt).x} y={toScreen(snapPt).y} radius={4} stroke="#f59e0b" strokeWidth={1} fill="transparent" />}
           </Layer>
         </Stage>
+        
+        {/* Inline Text Editor */}
+        {editingText && (
+          <textarea
+            autoFocus
+            value={editingText.value}
+            onChange={e => {
+              setEditingText({ ...editingText, value: e.target.value });
+              updateEntity(editingText.id, { value: e.target.value } as any);
+            }}
+            style={{
+              position: 'absolute',
+              left: (() => {
+                 const entity = entities.find(x => x.id === editingText.id);
+                 if (entity && entity.type === 'text') {
+                    const fs = Math.max(6, entity.height * scale);
+                    let offsetX = 0;
+                    if (entity.align === 'center') offsetX = (entity.value.length * fs * 0.3);
+                    if (entity.align === 'right') offsetX = (entity.value.length * fs * 0.6);
+                    return toScreen(entity.pos).x - offsetX;
+                 }
+                 return editingText.pos.x;
+              })(),
+              top: (() => {
+                 const entity = entities.find(x => x.id === editingText.id);
+                 if (entity && entity.type === 'text') {
+                    const fs = Math.max(6, entity.height * scale);
+                    return toScreen(entity.pos).y - fs;
+                 }
+                 return editingText.pos.y - 12;
+              })(),
+              background: 'transparent',
+              color: '#f59e0b',
+              border: '1px dashed #334155',
+              outline: 'none',
+              padding: 0,
+              margin: 0,
+              fontSize: (() => {
+                const entity = entities.find(x => x.id === editingText.id);
+                return entity && entity.type === 'text' ? Math.max(6, entity.height * scale) : 12;
+              })(),
+              fontFamily: 'sans-serif',
+              lineHeight: 1,
+              minWidth: 100,
+              minHeight: 20,
+              resize: 'none',
+              overflow: 'hidden'
+            }}
+            onBlur={() => setEditingText(null)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setEditingText(null);
+            }}
+          />
+        )}
 
         {/* Empty-state overlay */}
         {entities.length === 0 && (
@@ -475,9 +691,9 @@ export default function CADEditorView() {
         )}
 
         {/* Coordinate readout */}
-        {cursor && (
+        {(cursor || snapPt) && (
           <div style={{ position: 'absolute', bottom: 8, left: 8, fontSize: 11, color: '#64748b', background: 'rgba(15,23,42,0.8)', padding: '2px 8px', borderRadius: 4, fontFamily: 'monospace' }}>
-            X {cursor.x.toFixed(2)}  Y {cursor.y.toFixed(2)}  ·  grid {grid.step}m  ·  {entities.length} entities
+            X {(snapPt || cursor!).x.toFixed(2)}  Y {(snapPt || cursor!).y.toFixed(2)}  ·  grid {grid.step}m  ·  {entities.length} entities
           </div>
         )}
       </div>
@@ -507,7 +723,9 @@ export default function CADEditorView() {
         {/* Properties */}
         <div style={{ padding: '8px 10px', fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: '#64748b', borderTop: '1px solid #1f2937', marginTop: 8 }}>Properties</div>
         <div style={{ padding: '0 10px 10px', fontSize: 12 }}>
-          {selected ? (
+          {selectedIds.size > 1 ? (
+             <div style={{ color: '#64748b', fontSize: 12 }}>{selectedIds.size} entities selected.</div>
+          ) : selected ? (
             <>
               <Row k="Type" v={selected.type} />
               <Row k="Layer" v={selected.layer} />
@@ -517,8 +735,8 @@ export default function CADEditorView() {
               {selected.type === 'text' && (
                 <div style={{ marginTop: 6 }}>
                   <div style={{ color: '#64748b', marginBottom: 2 }}>Text</div>
-                  <input value={selected.value} onChange={ev => updateEntity(selected.id, { value: ev.target.value } as any)}
-                    style={{ width: '100%', background: '#0f172a', border: '1px solid #334155', color: '#e5e7eb', padding: '4px 6px', borderRadius: 4, fontSize: 12 }} />
+                  <textarea value={selected.value} onChange={ev => updateEntity(selected.id, { value: ev.target.value } as any)}
+                    style={{ width: '100%', background: '#0f172a', border: '1px solid #334155', color: '#e5e7eb', padding: '4px 6px', borderRadius: 4, fontSize: 12, minHeight: 60 }} />
                 </div>
               )}
             </>

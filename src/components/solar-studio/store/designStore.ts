@@ -259,6 +259,17 @@ export function getEffectiveInverters(inverters: DesignInverter[], subArrays: De
   return synthInverters;
 }
 
+export function getInverterUnitCount(inverters: DesignInverter[]): number {
+  return (inverters || []).reduce((sum, inv) => sum + Math.max(0, inv.quantity || 1), 0);
+}
+
+export function getTotalInverterCapacityKw(inverters: DesignInverter[]): number {
+  return (inverters || []).reduce((sum, inv) => {
+    const spec = INVERTER_DATABASE.find(s => s.id === inv.inverterSpecId);
+    return spec ? sum + spec.capacityKw * Math.max(0, inv.quantity || 1) : sum;
+  }, 0);
+}
+
 export async function fetchSolarDatabases() {
   try {
     const authHeader = { 'Authorization': `Bearer ${localStorage.getItem('token') || ''}` };

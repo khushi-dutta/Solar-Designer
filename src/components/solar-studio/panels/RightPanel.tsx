@@ -3,7 +3,15 @@
 // =============================================================================
 
 import { useState, useMemo, useEffect } from 'react';
-import { useDesignStore, MODULE_DATABASE, INVERTER_DATABASE, matchesProjectType, getEffectiveInverters } from '../store/designStore';
+import {
+  useDesignStore,
+  MODULE_DATABASE,
+  INVERTER_DATABASE,
+  matchesProjectType,
+  getEffectiveInverters,
+  getInverterUnitCount,
+  getTotalInverterCapacityKw,
+} from '../store/designStore';
 import { useIsMobile } from '../hooks/useIsMobile';
 import type {
   BOMItem,
@@ -204,6 +212,8 @@ function DesignSummary() {
   }, [store.subArrays]);
 
   const effectiveInverters = useMemo(() => getEffectiveInverters(store.inverters, store.subArrays, store.projectConfig), [store.inverters, store.subArrays, store.projectConfig]);
+  const effectiveInverterCount = useMemo(() => getInverterUnitCount(effectiveInverters), [effectiveInverters]);
+  const inverterCountForSizing = Math.max(1, effectiveInverterCount);
 
   const [showDocControl, setShowDocControl] = useState(false);
   const [showEarthing, setShowEarthing] = useState(false);
@@ -252,7 +262,7 @@ function DesignSummary() {
     return perim > 0 ? perim : 200;
   }, [store.roofs, store.pxPerMeter]);
 
-  const rodCount = 4 + (store.inverters?.length || 1) * 2;
+  const rodCount = 4 + inverterCountForSizing * 2;
 
   const earthCalc = useMemo(() => {
     return calculateEarthingDesign(store.earthingConfig, siteAreaM2, sitePerimeterM, sitePerimeterM * 1.2, rodCount, store.mvConfig ? 1.0 : 5.0);
@@ -267,8 +277,8 @@ function DesignSummary() {
   }, [store.mvConfig, totalKwp]);
 
   const civilCalc = useMemo(() => {
-    return calculateCivilSite(store.civilConfig, siteAreaM2, sitePerimeterM, store.inverters?.length || 1);
-  }, [store.civilConfig, siteAreaM2, sitePerimeterM, store.inverters?.length]);
+    return calculateCivilSite(store.civilConfig, siteAreaM2, sitePerimeterM, inverterCountForSizing);
+  }, [store.civilConfig, siteAreaM2, sitePerimeterM, inverterCountForSizing]);
 
   const auxCalc = useMemo(() => {
     const isTracker = store.subArrays[0]?.mountingConfig?.structureType === 'sat_single_axis';
@@ -280,12 +290,12 @@ function DesignSummary() {
       batteryVoltage: store.civilConfig?.upsBatteryVoltage || 48.0,
       litersPerModule: store.civilConfig?.waterLitersPerModule || 4.0,
       cleaningCyclesPerYear: store.civilConfig?.cleaningCyclesPerYear || 24,
-      inverterCount: effectiveInverters?.length || 1,
+      inverterCount: inverterCountForSizing,
       gridVoltageKv: store.mvConfig?.voltageGradeKv || 11.0,
       structureType: store.subArrays[0]?.mountingConfig?.structureType || 'fixed_tilt_double',
       moduleCount: totalModules || 100,
     });
-  }, [store.civilConfig, totalKwp, store.subArrays, effectiveInverters, store.mvConfig, totalModules]);
+  }, [store.civilConfig, totalKwp, store.subArrays, inverterCountForSizing, store.mvConfig, totalModules]);
 
   const yield_ = useMemo(() => {
     if (totalModules === 0) return null;
@@ -299,10 +309,7 @@ function DesignSummary() {
       albedo: store.weatherData.albedo,
       solarAccess: store.solarAccess,
       solarAccessRun: store.solarAccessRun,
-      totalInverterAcKw: effectiveInverters.reduce((sum, inv) => {
-        const spec = INVERTER_DATABASE.find(s => s.id === inv.inverterSpecId);
-        return spec ? sum + spec.capacityKw * (inv.quantity || 1) : sum;
-      }, 0) || null,
+      totalInverterAcKw: getTotalInverterCapacityKw(effectiveInverters) || null,
       measuredResource: store.weatherData.measuredResource,
       hourlyWeather: store.weatherData.hourly,
       ...energyOptionsToYield(store.energyOptions),
@@ -472,7 +479,7 @@ function DesignSummary() {
             <div className="stat-label">Roofs</div>
           </div>
           <div className="stat-card">
-            <div className="stat-value" style={{ color: '#8b5cf6' }}>{effectiveInverters.length}</div>
+            <div className="stat-value" style={{ color: '#8b5cf6' }}>{effectiveInverterCount}</div>
             <div className="stat-label">Inverters</div>
           </div>
         </div>
@@ -2434,23 +2441,21 @@ function runProjectDRC(store: any) {
   const spec = sa ? MODULE_DATABASE.find(m => m.id === sa.moduleSpecId) : null;
   if (!spec) { alert('Add panels before running the Design Rules Check.'); return; }
 
-  const inv = store.inverters[0];
+  const effectiveInverters = getEffectiveInverters(store.inverters || [], store.subArrays || [], store.projectConfig);
+  const inv = effectiveInverters[0];
   const invSpec = (inv && INVERTER_DATABASE.find(s => s.id === inv.inverterSpecId))
     || INVERTER_DATABASE[0];
 
   // Representative string length: longest configured string, else the
   // inverter's max-string count.
-  const stringLens = store.inverters.flatMap((i: any) => (i.strings || []).map((s: any) => s.moduleIds?.length || 0));
+  const stringLens = effectiveInverters.flatMap((i: any) => (i.strings || []).map((s: any) => s.moduleIds?.length || 0));
   const nString = Math.max(...stringLens, 0) || invSpec.maxString || 14;
 
   const systemKw = store.subArrays.reduce((s: number, x: any) => {
     const m = MODULE_DATABASE.find(mm => mm.id === x.moduleSpecId);
     return m ? s + (x.modules.length * m.wattage) / 1000 : s;
   }, 0);
-  const totalInvKw = store.inverters.reduce((s: number, i: any) => {
-    const sp = INVERTER_DATABASE.find(ss => ss.id === i.inverterSpecId);
-    return sp ? s + sp.capacityKw * (i.quantity || 1) : s;
-  }, 0) || invSpec.capacityKw;
+  const totalInvKw = getTotalInverterCapacityKw(effectiveInverters) || invSpec.capacityKw;
 
   // Cold-weather Voc (−10°C margin via temp coefficient) and hot-weather Vmp (+40°C).
   const vocCold = spec.voc * (1 + Math.abs(spec.tempCoeffVoc) * 35);
@@ -3113,4 +3118,3 @@ function buildCivilReportHtml(store: any, calc: any): string {
     </html>
   `;
 }
-

@@ -31,13 +31,18 @@ export default function StudioPage() {
   // Load design on mount
   useEffect(() => {
     if (designId) {
-      store.loadDesign(designId);
+      store.loadDesign(designId).finally(() => {
+        const state = useDesignStore.getState();
+        if (!state.locationData && !state.projectOrigin && !state.latitude) {
+          setShowLocationSelector(true);
+        }
+      });
     } else {
-      store.setLocationData(null);
-    }
-    
-    if (!useDesignStore.getState().locationData) {
-      setShowLocationSelector(true);
+      const state = useDesignStore.getState();
+      if (!state.locationData && !state.projectOrigin && !state.latitude) {
+        store.setLocationData(null);
+        setShowLocationSelector(true);
+      }
     }
   }, [designId]);
 

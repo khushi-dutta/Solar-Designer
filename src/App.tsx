@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import StudioPage from './pages/solar-designer/StudioPage';
 import LandingPage from './pages/LandingPage';
+import CrmDashboard from './pages/crm/CrmDashboard';
 
 function App() {
   const [butterfly, setButterfly] = useState(false);
@@ -29,6 +30,8 @@ function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<LandingPage />} />
+        <Route path="/crm" element={<CrmDashboard />} />
+        <Route path="/customers" element={<CrmDashboard />} />
         <Route path="/studio" element={<StudioPage />} />
         <Route path="/studio/:projectId" element={<StudioPage />} />
       </Routes>

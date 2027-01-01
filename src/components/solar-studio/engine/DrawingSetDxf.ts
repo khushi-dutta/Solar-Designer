@@ -15,6 +15,7 @@ import { registerPlanLayers, drawPlanInto, type LayoutDxfOptions } from './Layou
 import { calculateEarthingDesign } from './EarthingDesignEngine';
 import { calculateLightningProtection } from './LightningProtectionEngine';
 import { calculateCivilSite } from './CivilSiteEngine';
+import { getEffectiveInverters, getInverterUnitCount } from '../store/designStore';
 
 const EXTRA_LAYERS = [
   { name: 'VIEW_FRAME', color: 7 },         // White/Black
@@ -102,11 +103,13 @@ export function exportDrawingSetDxf(store: any, opts: DrawingSetInput): string {
   // Run intermediate calculations to display in drawing notes
   const siteAreaM2 = Math.max(1200, planWidthM * planHeightM * 1.1);
   const sitePerimeterM = (planWidthM + planHeightM) * 2;
-  const rodCount = 4 + (store.inverters?.length || 1) * 2;
+  const effectiveInverters = getEffectiveInverters(store.inverters || [], store.subArrays || [], store.projectConfig);
+  const inverterCountForSizing = Math.max(1, getInverterUnitCount(effectiveInverters));
+  const rodCount = 4 + inverterCountForSizing * 2;
 
   const earthCalc = calculateEarthingDesign(earthingConfig, siteAreaM2, sitePerimeterM, sitePerimeterM * 1.2, rodCount, store.mvConfig ? 1.0 : 5.0);
   const lightningCalc = calculateLightningProtection(lightningConfig, Math.sqrt(siteAreaM2), Math.sqrt(siteAreaM2), 8.0);
-  const civilCalc = calculateCivilSite(civilConfig, siteAreaM2, sitePerimeterM, store.inverters?.length || 1);
+  const civilCalc = calculateCivilSite(civilConfig, siteAreaM2, sitePerimeterM, inverterCountForSizing);
 
   // Layout plan offsets to center them in the sheets
   const getCenterOffset = (ox_sheet: number, oy_sheet: number) => {

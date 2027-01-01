@@ -94,6 +94,15 @@ export class DxfWriter {
     return this;
   }
 
+  /** Ellipse. Angles are in degrees, measured CCW from +X. */
+  ellipse(layer: string, center: Pt, majorAxis: Pt, ratio: number, startAngle: number, endAngle: number): this {
+    const r = Math.hypot(majorAxis.x, majorAxis.y);
+    this.track(center.x - r, center.y - r);
+    this.track(center.x + r, center.y + r);
+    this.push([0, 'ELLIPSE'], [8, layer], [10, center.x], [20, center.y], [30, 0], [11, majorAxis.x], [21, majorAxis.y], [31, 0], [40, ratio], [41, startAngle * Math.PI / 180], [42, endAngle * Math.PI / 180]);
+    return this;
+  }
+
   /** 3D line (retains real Z). */
   line3d(layer: string, a: Pt3, b: Pt3): this {
     this.track(a.x, a.y); this.track(b.x, b.y);

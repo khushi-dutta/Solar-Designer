@@ -11,7 +11,7 @@ import { generateUnifiedProjectBOM } from '../UnifiedBOMEngine';
 import { MODULE_DATABASE, INVERTER_DATABASE } from '../../store/designStore';
 
 /** Minimal design store with one sub-array wired to one inverter. */
-function makeStore(inverterSpecId: string, moduleCount: number) {
+function makeStore(inverterSpecId: string, moduleCount: number, inverterQuantity = 1) {
   const moduleSpec = MODULE_DATABASE[0];
   const modules = Array.from({ length: moduleCount }, (_, i) => ({
     id: `m${i}`, subArrayId: 'sa1', x: (i % 10) * 30, y: Math.floor(i / 10) * 60,
@@ -24,7 +24,7 @@ function makeStore(inverterSpecId: string, moduleCount: number) {
       tableRows: 2, tableCols: 10,
     }],
     inverters: [{
-      id: 'inv1', inverterSpecId, quantity: 1,
+      id: 'inv1', inverterSpecId, quantity: inverterQuantity,
       strings: [{ id: 's1', moduleIds: modules.map(m => m.id), mpptId: 1 }],
     }],
     roofs: [],
@@ -37,6 +37,9 @@ function acdbItem(bom: any[]) {
 }
 function acMcbItem(bom: any[]) {
   return bom.find(i => i.description.includes('AC Circuit Breaker'));
+}
+function dcdbItem(bom: any[]) {
+  return bom.find(i => i.description.includes('DC Combiner Box'));
 }
 
 describe('UnifiedBOMEngine — inverter phase normalization', () => {
@@ -66,5 +69,15 @@ describe('UnifiedBOMEngine — inverter phase normalization', () => {
     const mcb = acMcbItem(bom);
     expect(mcb).toBeDefined();
     expect(mcb!.description).toContain('2-pole');
+  });
+
+  it('uses inverter quantity for inverter-adjacent BOS items', () => {
+    const inv = INVERTER_DATABASE.find(i => i.phase === 'Single');
+    expect(inv).toBeDefined();
+    const bom = generateUnifiedProjectBOM(makeStore(inv!.id, 10, 3));
+
+    const dcdb = dcdbItem(bom);
+    expect(dcdb).toBeDefined();
+    expect(dcdb!.quantity).toBe(3);
   });
 });

@@ -883,9 +883,6 @@ function ThunderstormLightningEffect({ store }: { store: any }) {
 function ThunderstormAnimatedArray({ sa, store, children }: { sa: DesignSubArray; store: any; children: React.ReactNode }) {
   const groupRef = useRef<THREE.Group>(null!);
   const timeRef = useRef<number>(0);
-  const airborneStateRef = useRef<{ liftY: number; driftX: number; driftZ: number; rotX: number; rotZ: number }>({
-    liftY: 0, driftX: 0, driftZ: 0, rotX: 0, rotZ: 0
-  });
 
   // Derive V_crit from the real engine — same calculation the HUD modal uses
   const critVb = useMemo(() => {
@@ -914,13 +911,38 @@ function ThunderstormAnimatedArray({ sa, store, children }: { sa: DesignSubArray
     store.thunderstormSim?.enabled, store.thunderstormSim?.rainfallRateMmHr,
   ]);
 
+  // Compute deterministic, realistic broken structural geometry when anchors pull out or shear under critical wind lift
+  const brokenPose = useMemo(() => {
+    let s = 0;
+    for (let i = 0; i < sa.id.length; i++) s += sa.id.charCodeAt(i) * (i + 1);
+    const r1 = Math.sin(s * 12.9898) * 43758.5453 - Math.floor(Math.sin(s * 12.9898) * 43758.5453);
+    const r2 = Math.sin(s * 78.233) * 43758.5453 - Math.floor(Math.sin(s * 78.233) * 43758.5453);
+    const r3 = Math.sin(s * 93.111) * 43758.5453 - Math.floor(Math.sin(s * 93.111) * 43758.5453);
+
+    // When structural hold-down capacity is exceeded (broken structures):
+    // 1. One edge pops where anchors sheared, while the base collapses/rests on the roof deck.
+    // 2. The mounting frame twists & buckles permanently along X (~10° to ~24°) and Z (~6° to ~16°).
+    // 3. The table is dislodged/dragged sideways along the roof surface (~0.3m to ~0.8m) without floating up to the clouds.
+    const tiltSignX = r1 > 0.5 ? 1 : -1;
+    const tiltSignZ = r2 > 0.5 ? 1 : -1;
+
+    const rotX = tiltSignX * (0.18 + r1 * 0.24);
+    const rotZ = tiltSignZ * (0.12 + r2 * 0.16);
+    const rotY = (r3 - 0.5) * 0.32;
+
+    const driftX = (r1 - 0.5) * 1.4;
+    const liftY = 0.08 + r2 * 0.28; // One side popped up where bolts sheared off, resting buckled on roof deck
+    const driftZ = (r3 - 0.5) * 1.6;
+
+    return { driftX, liftY, driftZ, rotX, rotY, rotZ };
+  }, [sa.id]);
+
   useFrame((_state, delta) => {
     if (!groupRef.current) return;
     const sim = store.thunderstormSim;
     if (!sim || !sim.enabled) {
       groupRef.current.position.set(0, 0, 0);
       groupRef.current.rotation.set(0, 0, 0);
-      airborneStateRef.current = { liftY: 0, driftX: 0, driftZ: 0, rotX: 0, rotZ: 0 };
       return;
     }
 
@@ -928,33 +950,20 @@ function ThunderstormAnimatedArray({ sa, store, children }: { sa: DesignSubArray
     timeRef.current += dt;
 
     if (sim.windSpeedMs >= critVb) {
-      const overV = sim.windSpeedMs - critVb + 3;
-      airborneStateRef.current.liftY += overV * 0.85 * dt;
-      airborneStateRef.current.driftX += overV * 0.55 * dt;
-      airborneStateRef.current.rotX += 1.6 * dt;
-      airborneStateRef.current.rotZ += 0.8 * dt;
-
-      groupRef.current.position.set(
-        airborneStateRef.current.driftX,
-        airborneStateRef.current.liftY,
-        0
-      );
-      groupRef.current.rotation.set(
-        airborneStateRef.current.rotX,
-        0,
-        airborneStateRef.current.rotZ
-      );
-    } else if (sim.windSpeedMs >= critVb * 0.73) {
-      const shakeMag = ((sim.windSpeedMs / critVb) - 0.73) * 0.45;
-      const vy = Math.abs(Math.sin(timeRef.current * 40)) * shakeMag;
-      const rx = Math.cos(timeRef.current * 32) * shakeMag * 0.2;
+      // Just show broken structures — buckled, twisted, and collapsed right on the roof where anchors failed.
+      // No floating or flying away into the sky!
+      groupRef.current.position.set(brokenPose.driftX, brokenPose.liftY, brokenPose.driftZ);
+      groupRef.current.rotation.set(brokenPose.rotX, brokenPose.rotY, brokenPose.rotZ);
+    } else if (sim.windSpeedMs >= critVb * 0.8) {
+      // Pre-failure structural buffeting / vibration under high wind gusts right before bolt pullout
+      const shakeMag = ((sim.windSpeedMs / critVb) - 0.8) * 0.35;
+      const vy = Math.abs(Math.sin(timeRef.current * 45)) * shakeMag;
+      const rx = Math.cos(timeRef.current * 35) * shakeMag * 0.15;
       groupRef.current.position.set(0, vy, 0);
       groupRef.current.rotation.set(rx, 0, 0);
-      airborneStateRef.current = { liftY: 0, driftX: 0, driftZ: 0, rotX: 0, rotZ: 0 };
     } else {
       groupRef.current.position.set(0, 0, 0);
       groupRef.current.rotation.set(0, 0, 0);
-      airborneStateRef.current = { liftY: 0, driftX: 0, driftZ: 0, rotX: 0, rotZ: 0 };
     }
   });
 

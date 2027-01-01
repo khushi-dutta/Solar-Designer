@@ -1024,14 +1024,21 @@ export default function DesignCanvas() {
           ))}
         </Layer>
 
-        {/* Satellite image layer — inside Konva, perfectly synced with canvas */}
-        {store.locationData && (
-          <SatelliteKonvaLayer
-            lat={store.locationData.lat}
-            lng={store.locationData.lng}
-            pxPerMeter={store.pxPerMeter}
-          />
-        )}
+        {/* Map background layer — inside Konva, perfectly synced with canvas */}
+        {(() => {
+          const lat = store.locationData?.lat ?? store.projectOrigin?.lat ?? store.latitude ?? 28.6139;
+          const lng = store.locationData?.lng ?? store.projectOrigin?.lng ?? 77.2090;
+          return (
+            <SatelliteKonvaLayer
+              lat={lat}
+              lng={lng}
+              pxPerMeter={store.pxPerMeter}
+              imageUrl={store.locationData?.imageUrl}
+              mapSource={store.canvasUI.mapSource || 'satellite'}
+              dualMapEnabled={store.canvasUI.dualMapEnabled}
+            />
+          );
+        })()}
 
         {/* Roofs layer */}
         <Layer>
@@ -1765,49 +1772,192 @@ export default function DesignCanvas() {
   );
 }
 
-// ─── Satellite Konva Layer — fetches image via backend proxy, draws inside Konva ──
+// ─── Map Background Konva Layer — draws tiled & static imagery cleanly inside Konva ──
 
-const GMAPS_KEY = 'AIzaSyBg6TPDmHduPZdZmLWoFym6VUwUsvV-i8I';
+const GMAPS_KEY_1 = 'AIzaSyBg6TPDmHduPZdZmLWoFym6VUwUsvV-i8I';
+const GMAPS_KEY_2 = 'AIzaSyDTFhd1yvsVjtVAb34likh6mAoggFibyAM';
 
-// Google Static Maps: max 640x640 free, scale=2 gives 1280x1280 image
-function SatelliteKonvaLayer({ lat, lng, pxPerMeter }: { lat: number; lng: number; pxPerMeter: number }) {
+function MapTile({ urls, x, y, width, height, opacity }: { urls: string[]; x: number; y: number; width: number; height: number; opacity: number }) {
   const [img, setImg] = useState<HTMLImageElement | undefined>(undefined);
 
   useEffect(() => {
-    setImg(undefined);
-    // Build static maps URL — fetched directly, CORS allowed for img tags
-    const url = `https://maps.googleapis.com/maps/api/staticmap?center=${lat},${lng}&zoom=19&size=640x640&scale=2&maptype=satellite&key=${GMAPS_KEY}`;
+    let active = true;
+    let idx = 0;
 
-    const image = new window.Image();
-    // No crossOrigin needed — we're not drawing to a tainted canvas via Konva
-    image.onload = () => setImg(image);
-    image.onerror = () => {
-      // Fallback: try without scale
-      const fallback = new window.Image();
-      fallback.onload = () => setImg(fallback);
-      fallback.src = `https://maps.googleapis.com/maps/api/staticmap?center=${lat},${lng}&zoom=19&size=640x640&maptype=satellite&key=${GMAPS_KEY}`;
+    const tryNext = () => {
+      if (!active || idx >= urls.length) return;
+      const url = urls[idx++];
+      const image = new window.Image();
+      // Use anonymous crossOrigin where possible to prevent canvas tainting
+      if (url.includes('arcgisonline.com') || url.includes('openstreetmap.org') || url.includes('google.com')) {
+        image.crossOrigin = 'anonymous';
+      }
+      image.onload = () => {
+        if (active) setImg(image);
+      };
+      image.onerror = () => {
+        if (!active) return;
+        if (idx < urls.length) {
+          tryNext();
+        } else {
+          // Final fallback: load without crossOrigin so at least the image displays cleanly
+          const fallback = new window.Image();
+          fallback.onload = () => {
+            if (active) setImg(fallback);
+          };
+          fallback.src = url;
+        }
+      };
+      image.src = url;
     };
-    image.src = url;
-  }, [lat, lng]);
 
-  // Calculate accurate physical coverage based on zoom 19 and 640 map size.
-  // The 'size=640x640' dictates the coverage. 'scale=2' just returns a higher-res image for the same area.
-  const metersPerPixel = getMercatorMetersPerPixel(lat, 19);
+    tryNext();
+    return () => { active = false; };
+  }, [urls.join('|')]);
+
+  if (!img) return null;
+  return <KonvaImage image={img} x={x} y={y} width={width} height={height} opacity={opacity} />;
+}
+
+function SatelliteKonvaLayer({
+  lat,
+  lng,
+  pxPerMeter,
+  imageUrl,
+  mapSource = 'satellite',
+  dualMapEnabled = false
+}: {
+  lat: number;
+  lng: number;
+  pxPerMeter: number;
+  imageUrl?: string;
+  mapSource?: string;
+  dualMapEnabled?: boolean;
+}) {
+  const zoom = 19;
+  const metersPerPixel = getMercatorMetersPerPixel(lat, zoom);
+  const n = Math.pow(2, zoom);
+  const xTileExact = ((lng + 180) / 360) * n;
+  const latRad = (lat * Math.PI) / 180;
+  const yTileExact = ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n;
+
+  const centerTx = Math.floor(xTileExact);
+  const centerTy = Math.floor(yTileExact);
+
+  const tiles = useMemo(() => {
+    const list: { key: string; urls: string[]; x: number; y: number; width: number; height: number }[] = [];
+    const radius = 2; // 5x5 grid
+
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        const tx = centerTx + dx;
+        const ty = centerTy + dy;
+
+        const dxMercatorPx = (tx - xTileExact) * 256;
+        const dyMercatorPx = (ty - yTileExact) * 256;
+        const xCanvas = dxMercatorPx * metersPerPixel * pxPerMeter;
+        const yCanvas = dyMercatorPx * metersPerPixel * pxPerMeter;
+        const widthCanvas = 256 * metersPerPixel * pxPerMeter;
+        const heightCanvas = 256 * metersPerPixel * pxPerMeter;
+
+        const urls: string[] = [];
+
+        // Dual map mode: left side uses satellite, right side uses roadmap/osm
+        const effectiveSource = dualMapEnabled ? (dxMercatorPx < 0 ? 'satellite' : 'roadmap') : mapSource;
+
+        if (effectiveSource === 'osm') {
+          urls.push(`https://tile.openstreetmap.org/${zoom}/${tx}/${ty}.png`);
+        } else if (effectiveSource === 'roadmap') {
+          urls.push(`https://mt0.google.com/vt/lyrs=m&x=${tx}&y=${ty}&z=${zoom}`);
+          urls.push(`https://mt1.google.com/vt/lyrs=m&x=${tx}&y=${ty}&z=${zoom}`);
+          urls.push(`https://tile.openstreetmap.org/${zoom}/${tx}/${ty}.png`);
+        } else if (effectiveSource === 'hybrid') {
+          urls.push(`https://mt0.google.com/vt/lyrs=y&x=${tx}&y=${ty}&z=${zoom}`);
+          urls.push(`https://mt1.google.com/vt/lyrs=y&x=${tx}&y=${ty}&z=${zoom}`);
+          urls.push(`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${ty}/${tx}`);
+        } else {
+          // satellite (default)
+          urls.push(`https://mt0.google.com/vt/lyrs=s&x=${tx}&y=${ty}&z=${zoom}`);
+          urls.push(`https://mt1.google.com/vt/lyrs=s&x=${tx}&y=${ty}&z=${zoom}`);
+          urls.push(`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${ty}/${tx}`);
+        }
+
+        list.push({
+          key: `${tx}-${ty}-${effectiveSource}`,
+          urls,
+          x: xCanvas,
+          y: yCanvas,
+          width: widthCanvas,
+          height: heightCanvas
+        });
+      }
+    }
+    return list;
+  }, [centerTx, centerTy, xTileExact, yTileExact, metersPerPixel, pxPerMeter, mapSource, dualMapEnabled]);
+
+  // Try loading central static map image (e.g. from LocationSelector or Google Static API) for extra sharpness at center
+  const [centerImg, setCenterImg] = useState<HTMLImageElement | undefined>(undefined);
+  useEffect(() => {
+    setCenterImg(undefined);
+    if (mapSource === 'osm') return;
+
+    const mapType = mapSource === 'hybrid' ? 'hybrid' : mapSource === 'roadmap' ? 'roadmap' : 'satellite';
+    const urls: string[] = [];
+    if (imageUrl && mapSource === 'satellite') urls.push(imageUrl);
+    urls.push(`https://maps.googleapis.com/maps/api/staticmap?center=${lat},${lng}&zoom=19&size=640x640&scale=2&maptype=${mapType}&key=${GMAPS_KEY_1}`);
+    urls.push(`https://maps.googleapis.com/maps/api/staticmap?center=${lat},${lng}&zoom=19&size=640x640&maptype=${mapType}&key=${GMAPS_KEY_2}`);
+
+    let active = true;
+    let idx = 0;
+    const tryNext = () => {
+      if (!active || idx >= urls.length) return;
+      const url = urls[idx++];
+      const image = new window.Image();
+      image.crossOrigin = 'anonymous';
+      image.onload = () => { if (active) setCenterImg(image); };
+      image.onerror = () => {
+        if (!active) return;
+        if (idx < urls.length) {
+          tryNext();
+        } else {
+          const rawImg = new window.Image();
+          rawImg.onload = () => { if (active) setCenterImg(rawImg); };
+          rawImg.src = url;
+        }
+      };
+      image.src = url;
+    };
+    tryNext();
+    return () => { active = false; };
+  }, [lat, lng, imageUrl, mapSource]);
+
   const physicalWidthM = 640 * metersPerPixel;
-  
-  // Size in canvas units
   const sizePx = physicalWidthM * pxPerMeter;
 
   return (
     <Layer listening={false}>
-      <KonvaImage
-        image={img}
-        x={-sizePx / 2}
-        y={-sizePx / 2}
-        width={sizePx}
-        height={sizePx}
-        opacity={0.8}
-      />
+      {tiles.map(t => (
+        <MapTile key={t.key} urls={t.urls} x={t.x} y={t.y} width={t.width} height={t.height} opacity={0.85} />
+      ))}
+      {centerImg && !dualMapEnabled && (
+        <KonvaImage
+          image={centerImg}
+          x={-sizePx / 2}
+          y={-sizePx / 2}
+          width={sizePx}
+          height={sizePx}
+          opacity={0.9}
+        />
+      )}
+      {dualMapEnabled && (
+        // Divider line for Dual Map mode
+        <Line
+          points={[0, -sizePx, 0, sizePx]}
+          stroke="#a855f7"
+          strokeWidth={2}
+          dash={[6, 6]}
+        />
+      )}
     </Layer>
   );
 }

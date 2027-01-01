@@ -13,7 +13,13 @@
 // =============================================================================
 
 import type { BOMItem } from '../store/types';
-import { MODULE_DATABASE, INVERTER_DATABASE, getEffectiveInverters, getBestInverterForSystem } from '../store/designStore';
+import {
+  MODULE_DATABASE,
+  INVERTER_DATABASE,
+  getEffectiveInverters,
+  getBestInverterForSystem,
+  getInverterUnitCount,
+} from '../store/designStore';
 import { calculateStringWireLength3D, calculateAcCableRoute3D } from './WireRoutingEngine';
 import { generateStructure, resolveMountingConfig, generateBOM } from './MountingStructureEngine';
 import { generateSLDConfiguration } from '../../../utils/sld-calculator';
@@ -66,6 +72,7 @@ export function generateUnifiedProjectBOM(store: any): BOMItem[] {
   const inverterCountsBySpec = new Map<string, { spec: any; count: number; inverters: any[] }>();
 
   const effectiveInverters = getEffectiveInverters(store.inverters || [], store.subArrays || [], store.projectConfig);
+  const effectiveInverterCount = Math.max(1, getInverterUnitCount(effectiveInverters));
   if (effectiveInverters && effectiveInverters.length > 0) {
     for (const inv of effectiveInverters) {
       const spec = INVERTER_DATABASE.find((s: any) => s.id === inv.inverterSpecId) ||
@@ -215,7 +222,7 @@ export function generateUnifiedProjectBOM(store: any): BOMItem[] {
     };
     
     const sldConfig = generateSLDConfiguration(systemKw, totalModules, panelSpecs, invSpecs);
-    const invCount = effectiveInverters?.length || 1;
+    const invCount = effectiveInverterCount;
 
     // DC Combiner Box
     const dcdbDesc = totalStrings <= 2 ? '2 IN 2 OUT' : totalStrings <= 4 ? '4 IN 4 OUT' : totalStrings <= 6 ? '6 IN 6 OUT' : '8 IN 8 OUT';
@@ -698,7 +705,7 @@ export function generateUnifiedProjectBOM(store: any): BOMItem[] {
       notes: 'Assorted hardware and IP65 weatherproof silicone sealants for roof penetrations and cable saddles.'
     });
 
-    const invCount = effectiveInverters?.length || 1;
+    const invCount = effectiveInverterCount;
     items.push({
       category: 'Safety & Consumables',
       description: 'Danger & Warning Signage Boards (230V AC / 415V AC / 1000V DC Solar Array per IS 2551 & CEA rules)',
@@ -745,7 +752,7 @@ export function generateUnifiedProjectBOM(store: any): BOMItem[] {
     batteryVoltage: store.civilConfig?.upsBatteryVoltage || 48.0,
     litersPerModule: store.civilConfig?.waterLitersPerModule || 4.0,
     cleaningCyclesPerYear: store.civilConfig?.cleaningCyclesPerYear || 24,
-    inverterCount: effectiveInverters?.length || 1,
+    inverterCount: effectiveInverterCount,
     gridVoltageKv: store.mvConfig?.voltageGradeKv || 11.0,
     structureType: store.subArrays[0]?.mountingConfig?.structureType || 'fixed_tilt_double',
     moduleCount: totalModules || 100,
